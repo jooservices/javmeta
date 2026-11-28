@@ -14,16 +14,20 @@ on the decision at the end of this page.
 
 ## Costs
 
-- Meta bills **per delivered message**, not per message sent. The price depends on the **category** of the message and on the **country calling
-  code of the recipient**. A message from the business to a user has exactly one category and so costs at most one charge.
+- Meta bills **per delivered message**, not per message sent. A message from the business to a user has exactly one category and so costs at
+  most one charge. For marketing, utility, authentication and service messages the price depends on the category and on the **country calling
+  code of the recipient**. **Meta Business Agent** is the exception: it is billed by tokens at a global rate (the pricing page gives USD 2.00 per
+  million tokens), not by recipient country.
   ([Pricing](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing))
 - The categories on that page are marketing, utility, authentication, service and, since 2026-07-01, Meta Business Agent. Meta's
   business.whatsapp.com pricing page lists fewer, so the developer documentation is the one to follow.
 - Utility and authentication prices come in volume tiers. Marketing prices are fixed per rate card for the Cloud API.
-- **Service messages** (a reply inside the 24-hour customer service window opened by the user) were free from November 2024. The page
-  [non-template messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing/non-template-messages) announces that
-  service messages, and utility templates sent inside an open window, become billable on 2026-10-01. That date has passed, so **read the live
-  page to see the price that applies now**.
+- **Service messages** (a reply inside the 24-hour customer service window opened by the user) were free from November 2024. The pricing page
+  says each business phone number gets **1,000 free service messages a month**, which do not carry over, and that charging starts with the
+  1,001st. The page [non-template messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing/non-template-messages)
+  announces that service messages, and utility templates sent inside an open window, become billable on 2026-10-01. The two pages do not agree on
+  whether that change is already in force, and the date has passed, so **read the live pricing page to see what applies now**.
+- **Utility templates do not share the service allowance.** A utility template sent outside a customer service window is billable.
 - The rate card is a table by recipient country calling code and category. It is not reproduced here.
 
 What it would cost XCrawler is **not known** from the documentation alone: it depends on the category Meta assigns to each template, on the
