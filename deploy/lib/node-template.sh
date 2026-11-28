@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# NODE_ROLE_CHANGED is read by install-node.sh after sourcing this file.
+# shellcheck disable=SC2034
 # Render only known placeholders, without eval or sed replacement interpretation.
 render_node_template() {
   local source_file="$1" destination="$2" key value content
@@ -91,6 +93,7 @@ sync_node_units() (
 configure_node_role() {
   local role="$1" target="$2" unit_dir="$3" unit dropin expected staged
   shift 3
+  NODE_ROLE_CHANGED=0
   for unit in "$@"; do
     dropin="$unit_dir/$unit.service.d/worker-role.conf"
     if [[ "$role" == worker ]]; then
@@ -104,11 +107,13 @@ configure_node_role() {
           return 1
         fi
         staged=''
+        NODE_ROLE_CHANGED=1
         node_control disable --now "$unit"
       fi
     else
       if [[ -f "$dropin" ]]; then
         rm -- "$dropin"
+        NODE_ROLE_CHANGED=1
       fi
     fi
   done

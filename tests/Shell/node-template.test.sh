@@ -34,16 +34,22 @@ systemctl() { printf '%s\n' "$*" >> "$fixture/units"; }
 mkdir -p "$fixture/systemd"
 : > "$fixture/systemd/custom-scheduler.service"
 configure_node_role worker "$TARGET_DIR" "$fixture/systemd" custom-nginx custom-scheduler
+[[ "$NODE_ROLE_CHANGED" == 1 ]]
 for unit in custom-nginx custom-scheduler; do
   grep -Fxq "ConditionPathExists=$TARGET_DIR/shared/primary-role" "$fixture/systemd/$unit.service.d/worker-role.conf"
   grep -Fxq "disable --now $unit" "$fixture/units"
 done
 [[ "$(wc -l < "$fixture/units")" == 2 ]]
+configure_node_role worker "$TARGET_DIR" "$fixture/systemd" custom-nginx custom-scheduler
+[[ "$NODE_ROLE_CHANGED" == 0 ]]
 printf 'preserve' > "$fixture/systemd/custom-nginx.service.d/operator.conf"
 configure_node_role primary "$TARGET_DIR" "$fixture/systemd" custom-nginx custom-scheduler
+[[ "$NODE_ROLE_CHANGED" == 1 ]]
 [[ ! -e "$fixture/systemd/custom-nginx.service.d/worker-role.conf" ]]
 [[ ! -e "$fixture/systemd/custom-scheduler.service.d/worker-role.conf" ]]
 [[ "$(cat "$fixture/systemd/custom-nginx.service.d/operator.conf")" == preserve ]]
+configure_node_role primary "$TARGET_DIR" "$fixture/systemd" custom-nginx custom-scheduler
+[[ "$NODE_ROLE_CHANGED" == 0 ]]
 echo 'OK (8 worker role drop-in assertions)'
 
 prior_calls="$(wc -l < "$fixture/units")"
