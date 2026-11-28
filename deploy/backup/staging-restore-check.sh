@@ -18,7 +18,7 @@ SCRATCH='javmeta_restore_check'
 log() { printf '%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*"; }
 die() { log "ERROR: $*" >&2; exit 1; }
 
-latest="$(ls -1dt "${BACKUP_ROOT}"/daily/*/ 2>/dev/null | head -n 1)"
+latest="$(find "${BACKUP_ROOT}/daily" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p/\n' 2>/dev/null | sort -nr | head -n 1 | cut -d ' ' -f 2- || true)"
 [[ -n "${latest}" && -s "${latest}${DATABASE}.dump" ]] || die 'No backup found.'
 (cd "${latest}" && sha256sum -c manifest.sha256 >/dev/null) || die 'The backup checksum does not match.'
 log "Restoring ${latest}${DATABASE}.dump into ${SCRATCH}"

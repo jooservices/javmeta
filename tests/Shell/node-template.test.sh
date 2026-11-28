@@ -102,13 +102,13 @@ PRIMARY_DEPENDENCY=up SECONDARY_DEPENDENCY=down run_horizon_prestart > "$fixture
 grep -q 'WARN:' "$fixture/secondary-down.log"
 echo 'OK (2 ExecStartPre primary/secondary scenarios)'
 
-templates="$fixture/unit-templates"
+template_dir="$fixture/unit-templates"
 installed="$fixture/application-systemd"
-mkdir -p "$templates"
-cp "$root"/deploy/production/node/xcrawler-*.service "$templates/"
-cp "$root"/deploy/production/node/xcrawler-*.timer "$templates/"
+mkdir -p "$template_dir"
+cp "$root"/deploy/production/node/xcrawler-*.service "$template_dir/"
+cp "$root"/deploy/production/node/xcrawler-*.timer "$template_dir/"
 : > "$fixture/units"
-TMPDIR="$fixture" sync_node_units "$templates" "$installed" primary "$UNIT_PREFIX" apply
+TMPDIR="$fixture" sync_node_units "$template_dir" "$installed" primary "$UNIT_PREFIX" apply
 [[ -f "$installed/$UNIT_PREFIX-horizon.service" ]]
 [[ -f "$installed/$UNIT_PREFIX-embedder.service" ]]
 [[ -f "$installed/$UNIT_PREFIX-scheduler.service" ]]
@@ -119,36 +119,39 @@ grep -Fq 'artisan node:egress-probe' "$installed/$UNIT_PREFIX-horizon-reconcile.
 echo 'OK (initial primary unit refresh uses one daemon-reload)'
 
 : > "$fixture/units"
-TMPDIR="$fixture" sync_node_units "$templates" "$installed" primary "$UNIT_PREFIX" apply > "$fixture/unchanged.log"
+TMPDIR="$fixture" sync_node_units "$template_dir" "$installed" primary "$UNIT_PREFIX" apply > "$fixture/unchanged.log"
 [[ ! -s "$fixture/units" ]]
 grep -q 'already match; daemon-reload skipped' "$fixture/unchanged.log"
 echo 'OK (unchanged units skip daemon-reload)'
 
-sed -i 's/Description=XCrawler horizon/Description=XCrawler horizon refreshed/' "$templates/xcrawler-horizon.service"
+sed -i 's/Description=XCrawler horizon/Description=XCrawler horizon refreshed/' "$template_dir/xcrawler-horizon.service"
 : > "$fixture/units"
-TMPDIR="$fixture" sync_node_units "$templates" "$installed" primary "$UNIT_PREFIX" apply > "$fixture/changed.log"
+TMPDIR="$fixture" sync_node_units "$template_dir" "$installed" primary "$UNIT_PREFIX" apply > "$fixture/changed.log"
 grep -q '^UPDATE:' "$fixture/changed.log"
 grep -Fxq 'Description=XCrawler horizon refreshed' "$installed/$UNIT_PREFIX-horizon.service"
 [[ "$(grep -Fc 'daemon-reload' "$fixture/units")" == 1 ]]
 echo 'OK (changed units are diffed, installed and reloaded once)'
 
-sed -i 's/Description=XCrawler embedder/Description=XCrawler embedder preview/' "$templates/xcrawler-embedder.service"
+sed -i 's/Description=XCrawler embedder/Description=XCrawler embedder preview/' "$template_dir/xcrawler-embedder.service"
 : > "$fixture/units"
-TMPDIR="$fixture" sync_node_units "$templates" "$installed" primary "$UNIT_PREFIX" dry-run > "$fixture/dry-run.log"
+TMPDIR="$fixture" sync_node_units "$template_dir" "$installed" primary "$UNIT_PREFIX" dry-run > "$fixture/dry-run.log"
 grep -q '^UPDATE:' "$fixture/dry-run.log"
 grep -q 'DRY RUN:' "$fixture/dry-run.log"
-! grep -q 'Description=XCrawler embedder preview' "$installed/$UNIT_PREFIX-embedder.service"
+if grep -q 'Description=XCrawler embedder preview' "$installed/$UNIT_PREFIX-embedder.service"; then
+  echo 'Dry run changed the installed unit.' >&2
+  exit 1
+fi
 [[ ! -s "$fixture/units" ]]
 echo 'OK (dry-run displays changes without writing or reloading)'
 
 : > "$fixture/units"
-TMPDIR="$fixture" sync_node_units "$templates" "$installed" worker "$UNIT_PREFIX" apply > "$fixture/worker.log"
+TMPDIR="$fixture" sync_node_units "$template_dir" "$installed" worker "$UNIT_PREFIX" apply > "$fixture/worker.log"
 [[ ! -e "$installed/$UNIT_PREFIX-scheduler.service" ]]
 [[ -f "$installed/$UNIT_PREFIX-horizon.service" && -f "$installed/$UNIT_PREFIX-embedder.service" ]]
 grep -q 'scheduler is only installed on primary nodes' "$fixture/worker.log"
 grep -Fxq 'disable --now custom-unit-scheduler' "$fixture/units"
 [[ "$(grep -Fc 'daemon-reload' "$fixture/units")" == 1 ]]
 : > "$fixture/units"
-TMPDIR="$fixture" sync_node_units "$templates" "$installed" worker "$UNIT_PREFIX" apply > "$fixture/worker-unchanged.log"
+TMPDIR="$fixture" sync_node_units "$template_dir" "$installed" worker "$UNIT_PREFIX" apply > "$fixture/worker-unchanged.log"
 [[ ! -s "$fixture/units" ]]
 echo 'OK (worker excludes scheduler and unchanged worker units do not reload)'
