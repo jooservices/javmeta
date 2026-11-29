@@ -86,7 +86,7 @@ final class FleetMetricsTest extends TestCase
 
         self::assertSame(2, self::value($queue, 'crawl_queue_by_lane_kind', ['lane' => 'unclaimed', 'kind' => 'detail', 'status' => 'pending']));
         self::assertSame(1, self::value($queue, 'crawl_queue_failed_1m', ['kind' => 'detail']));
-        self::assertSame(1, self::value($queue, 'crawl_queue_done_1m', ['kind' => 'detail']));
+        self::assertSame(1, self::value($queue, 'crawl_queue_fetched_1m', ['kind' => 'detail']));
         self::assertSame(0, self::value($queue, 'crawl_queue_oldest_due_age_seconds', ['kind' => 'performer_detail']));
         self::assertEqualsWithDelta(300, self::value($queue, 'crawl_queue_oldest_due_age_seconds', ['kind' => 'detail']), 5);
         self::assertSame(1, self::value($workers, 'crawl_running_by_lane_kind', ['lane' => 'browser', 'kind' => 'listing']));

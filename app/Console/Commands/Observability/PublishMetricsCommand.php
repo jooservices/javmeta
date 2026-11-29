@@ -119,6 +119,8 @@ final class PublishMetricsCommand extends Command
             )),
             MetricFamilies::when('host', fn(): array => array_merge($this->nodeEgressMetrics($egressProbe), $fleet->host())),
             MetricFamilies::when('browser', fn(): array => array_merge($this->browserEgressMetrics($egressProbe), $this->browserHousekeepingMetrics())),
+            // One point per run whatever the queue holds: its absence means the publisher or the pipeline stopped.
+            [['name' => MetricStreams::NAMES['metrics_heartbeat'], 'value' => 1]],
             $this->apiMetrics(),
             MetricFamilies::when('quality', fn(): array => array_merge($this->qualityMetrics(), $this->crawlRunMetrics(), $this->catalogMetrics(), $fleet->quality())),
             $this->failedJobMetrics(),

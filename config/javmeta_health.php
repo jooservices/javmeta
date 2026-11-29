@@ -74,6 +74,7 @@ return [
             'notifications:render' => 'web',
             'observability:expire-legacy-egress-meta' => 'web',
             'observability:import' => 'web',
+            'observability:dashboards:sync' => 'web',
             'obs:import-alerts' => 'web',
             'javmeta:sentry-test' => 'web',
             'observability:prune-legacy-streams' => 'web',

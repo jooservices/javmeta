@@ -1,0 +1,24 @@
+{
+  "name": "javmeta_worker_saturation",
+  "description": "Every worker of a node and lane was busy in at least 8 of the last 10 minutes, each minute judged on its own samples.",
+  "enabled": true,
+  "is_real_time": false,
+  "stream_type": "metrics",
+  "stream_name": "javmeta_workers",
+  "query_condition": {
+    "type": "sql",
+    "sql": "SELECT node, lane, count(*) AS minutes FROM (SELECT node, lane, minute, sum(CASE WHEN state = 'busy' THEN value ELSE 0 END) AS busy, sum(CASE WHEN state = 'total' THEN value ELSE 0 END) AS total FROM (SELECT node, lane, state, value, histogram(_timestamp, '1 minute') AS minute FROM \"javmeta_workers\") AS samples GROUP BY node, lane, minute) AS per_minute WHERE total > 0 AND busy >= total GROUP BY node, lane HAVING count(*) >= 8"
+  },
+  "trigger_condition": {
+    "frequency_type": "minutes",
+    "frequency": 1,
+    "period": 10,
+    "operator": ">",
+    "threshold": 0,
+    "silence": 60
+  },
+  "pending_period_sec": 0,
+  "destinations": [
+    "javmeta_telegram"
+  ]
+}

@@ -478,6 +478,31 @@ final class PublishMetricsCommandTest extends TestCase
         });
     }
 
+    public function test_command_publishes_a_heartbeat_even_when_the_queue_is_empty(): void
+    {
+        config()->set([
+            'openobserve.enabled' => true,
+            'openobserve.url' => 'http://openobserve.test',
+            'openobserve.org' => 'default',
+            'openobserve.email' => 'root@javmeta.local',
+            'openobserve.password' => 'secret',
+            'openobserve.timeout' => 1,
+        ]);
+        Http::fake(['openobserve.test/*' => Http::response(['code' => 200], 200)]);
+
+        $this->artisan('obs:publish-metrics')->assertSuccessful();
+
+        Http::assertSent(static function ($request): bool {
+            foreach ($request->data()['resourceMetrics'][0]['scopeMetrics'][0]['metrics'] ?? [] as $metric) {
+                if (($metric['name'] ?? null) === 'javmeta_metrics_heartbeat') {
+                    return (float) ($metric['gauge']['dataPoints'][0]['asDouble'] ?? 0) === 1.0;
+                }
+            }
+
+            return false;
+        });
+    }
+
     public function test_command_publishes_abandoned_browser_calls_per_source(): void
     {
         Source::factory()->create(['slug' => 'javbus', 'enabled' => true]);
