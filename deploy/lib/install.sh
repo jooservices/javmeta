@@ -449,10 +449,37 @@ make_handoff_flags() {
   (( ! start_scheduler )) || handoff+=(--start-scheduler)
   (( ! skip_backup )) || handoff+=(--skip-backup-check)
 }
+# Runs deploy/parity.sh for this node. The values come from flags, then the private config, then the manifest defaults.
+parity_report() {
+  local key value
+  local -A given=()
+  for key in TARGET_DIR SERVICE_USER NODE_ROLE UNIT_PREFIX UI_HOST CC_HOST GATEKEEPER_ADDRESS PHP_BINARY EMBEDDER_BIND EMBEDDER_PORT; do
+    # A flag wins, then a key of the private config, then the environment.
+    if [[ -v "flags[$key]" ]]; then value="${flags[$key]}"
+    elif [[ -n "$config" ]] && jq -e --arg k "$key" 'has($k)' "$config" >/dev/null; then value="$(jq -r --arg k "$key" '.[$k]' "$config")"
+    else value="${!key:-}"; fi
+    given[$key]="$value"
+  done
+  if [[ -z "${given[TARGET_DIR]}" || -z "${given[SERVICE_USER]}" ]]; then
+    log 'Parity needs --target and --service-user (or TARGET_DIR and SERVICE_USER in the private config).'
+    exit 2
+  fi
+  local -a args=(--target "${given[TARGET_DIR]}" --service-user "${given[SERVICE_USER]}" --role "${given[NODE_ROLE]:-primary}")
+  [[ -z "${given[UNIT_PREFIX]}" ]] || args+=(--unit-prefix "${given[UNIT_PREFIX]}")
+  [[ -z "${given[UI_HOST]}" ]] || args+=(--ui-host "${given[UI_HOST]}")
+  [[ -z "${given[CC_HOST]}" ]] || args+=(--cc-host "${given[CC_HOST]}")
+  [[ -z "${given[GATEKEEPER_ADDRESS]}" ]] || args+=(--gatekeeper "${given[GATEKEEPER_ADDRESS]}")
+  [[ -z "${given[PHP_BINARY]}" ]] || args+=(--php-binary "${given[PHP_BINARY]}")
+  [[ -z "${given[EMBEDDER_BIND]}" ]] || args+=(--embedder-bind "${given[EMBEDDER_BIND]}")
+  [[ -z "${given[EMBEDDER_PORT]}" ]] || args+=(--embedder-port "${given[EMBEDDER_PORT]}")
+  (( ! probe )) || args+=(--probe)
+  (( ! json )) || args+=(--json)
+  bash "$root/deploy/parity.sh" "${args[@]}"
+}
 install_main() {
   exec 3<&0
   manifest="$root/deploy/manifest.json"
-  config='' non_interactive=0 apply=0 skip_ci=1 replace_existing=0 validate_only=0 started=$SECONDS
+  config='' non_interactive=0 apply=0 skip_ci=1 replace_existing=0 validate_only=0 started=$SECONDS json=0 probe=0
   skip_os=0 no_systemd=0 no_start=0 start_scheduler=0 skip_backup=0
   declare -gA answers=() flags=() allowed=()
   while (( $# )); do
@@ -472,8 +499,9 @@ install_main() {
       --ci-check)
         skip_ci=0; shift
         if (( $# )) && [[ "$1" != --* ]]; then flags[CI_CHECKS]="$1"; shift; fi ;;
+      --json) json=1; shift ;; --probe) probe=1; shift ;;
       --skip-ci-check) skip_ci=1; shift ;; --replace-existing) replace_existing=1; shift ;; --validate-only) validate_only=1; shift ;;
-      --help|-h) log 'install.sh [--config private.json] [--ref branch|tag|SHA] [--repo URL] [--target DIR] [--non-interactive] [--apply] [--ci-check names|--skip-ci-check] [--set KEY=VALUE] [--replace-existing] [--validate-only] [--role primary|worker] [--skip-os-install] [--no-systemd] [--no-start] [--start-scheduler] [--skip-backup-check]'; return ;;
+      --help|-h) log 'install.sh [--config private.json] [--ref branch|tag|SHA] [--repo URL] [--target DIR] [--non-interactive] [--apply] [--ci-check names|--skip-ci-check] [--set KEY=VALUE] [--replace-existing] [--validate-only [--probe] [--json]] [--role primary|worker] [--skip-os-install] [--no-systemd] [--no-start] [--start-scheduler] [--skip-backup-check]'; return ;;
       *) die "Unknown argument: $1" ;;
     esac
   done
@@ -483,6 +511,8 @@ install_main() {
   for key in "${!flags[@]}"; do
     if jq -e --arg k "$key" '.services[].fields[] | select(.key==$k and .secret)' "$manifest" >/dev/null; then die "Secret $key must come from private config, environment or hidden prompt."; fi
   done
+  # Read-only parity of this node with what the wizard builds; no release answers are needed for it.
+  if (( validate_only && ! apply )); then parity_report; return; fi
   collect_answers
   role_units
   if (( ! skip_ci )) && [[ -z "${answers[CI_CHECKS]}" || -z "${answers[CI_REPOSITORY]}" ]]; then die '--ci-check requires CI_CHECKS and CI_REPOSITORY.'; fi

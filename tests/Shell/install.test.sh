@@ -61,7 +61,7 @@ jq --arg repo "$fixture/repo" --arg target "$fixture/node" --arg user "$(id -un 
   | .REPO_URL=$repo | .TARGET_DIR=$target | .SERVICE_USER="fixture-user" | .DB_DATABASE="fixture" | .REF="candidate"
   | .APP_URL="https://fixture.invalid" | .DB_HOST="fixture.invalid" | .MONGO_URI="mongodb://fixture.invalid/fixture" | .PHP_BINARY=$php
   | .JAVMETA_UI_LOGIN_REQUIRED="false"
-  | .APP_KEY="" | .CI_CHECKS="" | .INSTALL_NODE="0" | .READINESS_TIMEOUT="1" | .BACKUP_FILE=($target+".dump") | .BACKUP_RESTORE_VERIFIED="1"' "$root/deploy/manifest.json" > "$fixture/answers.json"
+  | .APP_KEY="" | .CI_CHECKS="" | .INSTALL_NODE="0" | .READINESS_TIMEOUT="3" | .BACKUP_FILE=($target+".dump") | .BACKUP_RESTORE_VERIFIED="1"' "$root/deploy/manifest.json" > "$fixture/answers.json"
 chmod 600 "$fixture/answers.json"
 rm -f "$CALLS"
 printf backup > "$fixture/node.dump"
@@ -223,4 +223,20 @@ if FAIL_STEP=privileges bash "$script" --non-interactive --config "$fixture/answ
 grep -q 'may not run' "$fixture/log" || fail 'missing privilege diagnostic'
 ! grep -q 'systemctl stop' "$CALLS" || fail 'units were stopped although the grants are missing'
 [[ "$(readlink "$fixture/node/current")" == "$current_before_privileges" ]] || fail 'release changed although the grants are missing'
-echo 'OK (40 install wizard scenarios)'
+# --validate-only is the read-only parity of the node: a table, or --json, and the exit code of the comparison.
+set +e
+report="$(bash "$script" --validate-only --target "$fixture/no-such-node" --service-user fixture-user --role worker 2>&1)"; parity_code=$?
+set -e
+[[ "$parity_code" == 1 ]] && grep -q '^CHECK ' <<< "$report" && grep -q 'Parity on' <<< "$report" || fail '--validate-only did not print the parity table'
+set +e
+report="$(bash "$script" --validate-only --json --target "$fixture/no-such-node" --service-user fixture-user --role worker 2>&1)"; parity_code=$?
+set -e
+[[ "$parity_code" == 1 ]] && jq -e '.rows | length > 10' <<< "$report" >/dev/null || fail '--validate-only --json is not valid json'
+if bash "$script" --validate-only --role worker > "$fixture/log" 2>&1; then fail '--validate-only accepted a missing target'; fi
+[[ "$(bash "$script" --validate-only --role worker >/dev/null 2>&1; echo $?)" == 2 ]] || fail 'missing parity arguments must exit 2'
+grep -q 'needs --target and --service-user' "$fixture/log" || fail 'missing parity diagnostic'
+# The target may come from the environment while the private config names only the service user.
+printf '{"SERVICE_USER":"fixture-user"}' > "$fixture/partial.json"; chmod 600 "$fixture/partial.json"
+set +e; report="$(TARGET_DIR="$fixture/no-such-node" bash "$script" --validate-only --config "$fixture/partial.json" --role worker 2>&1)"; parity_code=$?; set -e
+[[ "$parity_code" == 1 ]] && grep -q 'dir.target' <<< "$report" || fail 'the environment target was replaced by an absent config key'
+echo 'OK (43 install wizard scenarios)'

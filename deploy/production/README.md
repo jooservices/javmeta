@@ -191,3 +191,24 @@ Running the wizard on a node that already has a `shared/.env`:
 - With `--skip-os-install` (or `INSTALL_NODE=0`) the service account's sudoers is still written, by `node/install-sudoers.sh`, in the operator's privileged phase before the hand-off. The file allows only complete `systemctl` commands on this node's own units.
 - Before anything is changed the service account's privileges are checked (`sudo -n -l`). When a grant is missing the wizard stops with the first command it may not run. The unit refresh (`refresh-units.sh`) is still run through `sudo` by the service account; until its grant is decided (see `docs/03-operations/bug-hunt/ops.md`, BH-ops-010) a hand-built node deploys with `--no-systemd --no-start --apply` and the units are refreshed by the operator.
 
+## Parity validation
+
+`deploy/install.sh --validate-only --target DIR --service-user USER --role primary|worker [--set UNIT_PREFIX=P] [--set UI_HOST=H] [--set CC_HOST=H] [--set GATEKEEPER_ADDRESS=IP] [--set PHP_BINARY=P] [--probe] [--json]` compares this node with what the wizard builds and changes nothing. It prints a table `CHECK | EXPECTED | ACTUAL | STATUS` (`OK`, `DIFF`, `SKIP`, `UNKNOWN`) for:
+
+| Group | Checks |
+|---|---|
+| users | the service account exists, `www-data` is in its group |
+| directories | the target, `releases`, `shared` and the storage folders: owner, group and mode |
+| units | every systemd unit against its rendered template |
+| sudoers | the service account's sudoers against the generated file |
+| pools | the PHP-FPM pool and the nginx site against their templates (primary), nginx enabled link |
+| ES CA trust | the installed CA, only when Elasticsearch is HTTPS with verification |
+| scheduler drop-in | the worker-role drop-in on a worker, none on a primary |
+| env keys | every required key (and `APP_KEY`) is in `shared/.env`; names only, values are never printed |
+| release layout | `current` into `releases/`, `current/.env` to `shared/.env`, env mode 640 |
+| DB timezone, Redis ACL | with `--probe` only: `SHOW TimeZone` is UTC, `ACL WHOAMI` is the env user (credentials travel in the environment of the probe, never in arguments) |
+
+Exit codes: `0` every check matches, `1` at least one difference, `2` usage error, `3` a check could not be decided (the same value is `UNKNOWN`). `deploy/parity.sh` is the script behind it and can be run alone.
+
+`deploy/fleet.sh validate --fleet FILE [--host NAME]... [--probe] [--json]` does this for every host of a private fleet file over SSH. The fleet file is JSON, must not be readable by group or others, and lists `hosts[]` with `name`, `ssh` (`user@host`), `role`, `target`, `service_user` and optionally `unit_prefix`, `ui_host`, `cc_host`, `gatekeeper`, `php_binary`, `embedder_bind`, `embedder_port` (the values the wizard rendered the units from; the manifest defaults apply when absent). A host entry that parity would refuse is a usage error (exit 2), not an unreachable host. The parity script is streamed to the host, run from a temporary directory that is removed afterwards, and the report comes back as JSON. Exit codes: as above, plus `4` when a host could not be reached.
+
