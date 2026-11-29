@@ -524,6 +524,38 @@ final class PublishMetricsCommandTest extends TestCase
         });
     }
 
+    public function test_the_age_metrics_count_the_seconds_since_the_event_and_not_zero(): void
+    {
+        $source = Source::factory()->create(['slug' => 'javbus', 'enabled' => true]);
+        $source->forceFill(['last_success_at' => now()->subMinutes(10)])->save();
+        $row = CrawlQueue::factory()->create(['status' => CrawlQueue::STATUS_CLAIMED, 'claimed_at' => now()->subMinutes(5), 'started_at' => now()->subMinutes(5)]);
+        config()->set([
+            'openobserve.enabled' => true,
+            'openobserve.url' => 'http://openobserve.test',
+            'openobserve.org' => 'default',
+            'openobserve.email' => 'root@javmeta.local',
+            'openobserve.password' => 'secret',
+            'openobserve.timeout' => 1,
+        ]);
+        Http::fake(['openobserve.test/*' => Http::response(['code' => 200], 200)]);
+
+        $this->artisan('obs:publish-metrics')->assertSuccessful();
+
+        Http::assertSent(static function ($request): bool {
+            if (! str_contains($request->url(), '/v1/metrics')) {
+                return false;
+            }
+            $values = [];
+            foreach ($request->data()['resourceMetrics'][0]['scopeMetrics'][0]['metrics'] ?? [] as $metric) {
+                $values[$metric['name'] ?? ''] = (float) ($metric['gauge']['dataPoints'][0]['asDouble'] ?? -1);
+            }
+
+            return abs(($values['javmeta_source_last_success_age_seconds'] ?? 0) - 600) <= 5
+                && abs(($values['javmeta_crawl_queue_claimed_age_seconds'] ?? 0) - 300) <= 5;
+        });
+        self::assertNotNull($row);
+    }
+
     public function test_command_publishes_the_last_browser_housekeeping_figures(): void
     {
         Cache::setDefaultDriver('array');

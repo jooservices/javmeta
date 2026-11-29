@@ -70,6 +70,55 @@ final class ObservabilityEmitterTest extends TestCase
         });
     }
 
+    public function test_emit_fetch_carries_the_structured_fields_that_trace_one_request(): void
+    {
+        config()->set([
+            'openobserve.enabled' => true,
+            'openobserve.url' => 'http://openobserve.test',
+            'openobserve.org' => 'default',
+            'openobserve.stream_logs' => 'javmeta_logs',
+        ]);
+        Http::fake(['openobserve.test/*' => Http::response([], 200)]);
+
+        app(ObservabilityEmitter::class)->emitFetch('javdb', 'detail', false, 1200, 'timeout', [
+            ['method' => 'playwright', 'elapsed_ms' => 900, 'status' => 0, 'challenge' => false, 'ok' => false],
+        ], ['lane' => 'browser', 'queue_row_id' => 42, 'url' => 'https://example.test/a?token=secret', 'body' => '<html>page body</html>']);
+
+        Http::assertSent(static function (ClientRequest $request): bool {
+            $record = $request->data()[0] ?? [];
+
+            return ($record['source_slug'] ?? null) === 'javdb'
+                && ($record['kind'] ?? null) === 'detail'
+                && ($record['lane'] ?? null) === 'browser'
+                && ($record['node'] ?? '') !== ''
+                && ($record['attempt'] ?? null) === 1
+                && ($record['method'] ?? null) === 'playwright'
+                && ($record['duration_ms'] ?? null) === 1200
+                && ($record['outcome'] ?? null) === 'error'
+                && ($record['error_code'] ?? null) === 'timeout'
+                && preg_match('/^[0-9a-f]{32}$/', (string) ($record['request_id'] ?? '')) === 1
+                && ! str_contains($request->body(), 'page body')
+                && ! str_contains($request->body(), 'secret');
+        });
+    }
+
+    public function test_emit_fetch_keeps_a_request_id_given_by_the_caller_and_marks_success(): void
+    {
+        config()->set([
+            'openobserve.enabled' => true,
+            'openobserve.url' => 'http://openobserve.test',
+            'openobserve.org' => 'default',
+            'openobserve.stream_logs' => 'javmeta_logs',
+        ]);
+        Http::fake(['openobserve.test/*' => Http::response([], 200)]);
+
+        app(ObservabilityEmitter::class)->emitFetch('javdb', 'listing', true, 80, null, [], ['request_id' => 'abc123']);
+
+        Http::assertSent(static fn(ClientRequest $request): bool => ($request->data()[0]['request_id'] ?? null) === 'abc123'
+            && ($request->data()[0]['outcome'] ?? null) === 'ok'
+            && ($request->data()[0]['lane'] ?? null) === null);
+    }
+
     public function test_emit_fetch_carries_the_page_address_reason_status_and_method_without_secrets(): void
     {
         config()->set([
