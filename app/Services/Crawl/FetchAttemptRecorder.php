@@ -32,13 +32,20 @@ final class FetchAttemptRecorder
     /**
      * The worker gave up on a browser call that never returned an answer: the browser service may still be running it.
      * One attempt row makes the abandoned call visible; its duration is the time the row was held by the worker.
+     * Nothing is recorded once the call has returned (its attempts are already stored): a timeout during normalization
+     * or delivery abandons no browser call.
      */
     public function recordClientAbort(CrawlQueue $queue): void
     {
         try {
-            $egress = app(NodeEgressProbe::class)->contextForLane('browser', 'browser');
             $startedAt = $queue->started_at === null ? CarbonImmutable::now() : CarbonImmutable::parse($queue->started_at)->utc();
-            ($this->attempts ?? app(CrawlFetchAttemptServiceRepository::class))->insertAttempts([[
+            $repository = $this->attempts ?? app(CrawlFetchAttemptServiceRepository::class);
+            if ($queue->started_at !== null && $repository->hasAttemptSince($queue->id, $startedAt)) {
+                return;
+            }
+
+            $egress = app(NodeEgressProbe::class)->contextForLane('browser', 'browser');
+            $repository->insertAttempts([[
                 'created_at' => now(),
                 'source_slug' => $queue->source_slug,
                 'lane' => 'browser',
