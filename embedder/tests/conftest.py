@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+import threading
+import time
+from collections.abc import Sequence
+
+import pytest
+
+from embedder_service.config import ModelSpec, Settings
+
+
+class FakeBackend:
+    """A model without weights: its load can be slow, fail, or return the wrong shape."""
+
+    instances: list["FakeBackend"] = []
+
+    def __init__(self, spec: ModelSpec, settings: Settings, behaviour: "Behaviour") -> None:
+        self.spec = spec
+        self.behaviour = behaviour
+        self.closed = False
+        self.loaded = False
+        self.encoded: list[list[str]] = []
+        FakeBackend.instances.append(self)
+
+    def load(self) -> None:
+        self.behaviour.loads[self.spec.name] = self.behaviour.loads.get(self.spec.name, 0) + 1
+        if self.behaviour.load_delay:
+            time.sleep(self.behaviour.load_delay)
+        if self.behaviour.fail_load:
+            raise RuntimeError("the weights are missing")
+        self.loaded = True
+
+    def encode(self, texts: Sequence[str], normalize: bool) -> list[list[float]]:
+        if self.behaviour.fail_encode:
+            raise RuntimeError("out of memory")
+        self.encoded.append(list(texts))
+        size = self.behaviour.wrong_size or self.spec.dimensions
+        return [[1.0] * size for _ in texts]
+
+    def close(self) -> None:
+        self.closed = True
+        self.loaded = False
+
+
+class Behaviour:
+    def __init__(self) -> None:
+        self.load_delay = 0.0
+        self.fail_load = False
+        self.fail_encode = False
+        self.wrong_size = 0
+        self.loads: dict[str, int] = {}
+        self.gate = threading.Event()
+
+    def factory(self, spec: ModelSpec, settings: Settings) -> FakeBackend:
+        return FakeBackend(spec, settings, self)
+
+
+@pytest.fixture
+def behaviour() -> Behaviour:
+    FakeBackend.instances.clear()
+    return Behaviour()
+
+
+@pytest.fixture
+def settings() -> Settings:
+    models = (
+        ModelSpec("alpha", "org/alpha", 4, "org/alpha@1", prefix_style="e5", aliases=("alpha-passage", "alpha-query")),
+        ModelSpec("beta", "org/beta", 6, "org/beta@1"),
+        ModelSpec("gamma", "org/gamma", 8, "org/gamma@1"),
+    )
+    return Settings(default_model="alpha", models=models, max_loaded_models=2, health_cache_seconds=30.0)
