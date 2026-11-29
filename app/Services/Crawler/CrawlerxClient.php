@@ -56,6 +56,9 @@ class CrawlerxClient
     /** Seconds kept free between the crawlerx deadline and the worker job timeout. */
     private const DEADLINE_MARGIN_SECONDS = 30;
 
+    /** @var array<string, mixed> queue_row_id and lane of the row being fetched through fetchQueueRow, for the structured log */
+    private array $rowTrace = [];
+
     public function fetchListing(string $sourceSlug, string $url): CrawlerxFetchResult
     {
         return $this->fetch($sourceSlug, $url, CrawlType::Listing);
@@ -85,14 +88,19 @@ class CrawlerxClient
     {
         $trace = ['queue_row_id' => $row->id, 'lane' => $row->claimed_lane];
         if ($row->claimed_lane !== 'retry') {
-            return match ($row->kind) {
-                CrawlQueue::KIND_LISTING => $this->fetch($row->source_slug, $row->url, CrawlType::Listing, [], $trace),
-                CrawlQueue::KIND_DETAIL => $this->fetch($row->source_slug, $row->url, CrawlType::Detail, [], $trace),
-                CrawlQueue::KIND_PERFORMER_LISTING => $this->fetch($row->source_slug, $row->url, CrawlType::PerformerListing, [], $trace),
-                CrawlQueue::KIND_PERFORMER_DETAIL => $this->fetch($row->source_slug, $row->url, CrawlType::PerformerDetail, [], $trace),
-                CrawlQueue::KIND_GALLERY => $this->fetch($row->source_slug, $row->url, CrawlType::Gallery, [], $trace),
-                default => CrawlerxFetchResult::failure(self::ERROR_PARSE_FAILED, 'Unsupported crawl queue kind.'),
-            };
+            $this->rowTrace = $trace;
+            try {
+                return match ($row->kind) {
+                    CrawlQueue::KIND_LISTING => $this->fetchListing($row->source_slug, $row->url),
+                    CrawlQueue::KIND_DETAIL => $this->fetchDetail($row->source_slug, $row->url),
+                    CrawlQueue::KIND_PERFORMER_LISTING => $this->fetchPerformerListing($row->source_slug, $row->url),
+                    CrawlQueue::KIND_PERFORMER_DETAIL => $this->fetchPerformerDetail($row->source_slug, $row->url),
+                    CrawlQueue::KIND_GALLERY => $this->fetchGallery($row->source_slug, $row->url),
+                    default => CrawlerxFetchResult::failure(self::ERROR_PARSE_FAILED, 'Unsupported crawl queue kind.'),
+                };
+            } finally {
+                $this->rowTrace = [];
+            }
         }
 
         $type = match ($row->kind) {
@@ -142,7 +150,7 @@ class CrawlerxClient
             $result->errorCode,
             $result->attempts,
             [
-                ...$trace,
+                ...($trace === [] ? $this->rowTrace : $trace),
                 'url' => $url,
                 'error_message' => $result->errorMessage,
                 'retryable' => $result->retryable,
