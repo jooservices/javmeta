@@ -25,7 +25,8 @@ Response: `object`, `data` (`index` and `embedding`, in the order of the input),
 | 400 | an empty input or an empty text, an unknown `prefix_mode` or priority |
 | 404 | the model does not exist |
 | 413 | a text longer than `max_text_chars`, more than `max_batch_size` texts, or more than `max_batch_chars` characters in all; the body names the `reason` and the `index` of the text. An oversized request never reaches the model: this is what stops the memory growth the old embedder had with unbounded `description` and `bio_text` fields |
-| 422 | a request that is not valid JSON for this contract |
+| 422 | a body that breaks the contract (a missing `model`, an `input` that is not a text or a list of texts), in the same `{"error": ...}` envelope |
+| 499 | the caller closed the connection while it waited or just as its place was granted; nothing is embedded |
 | 429 | the caller already has `max_queue_per_tenant` requests waiting |
 | 503 | the queue (`max_queue`) is full, the request waited longer than `max_wait_seconds`, or the model failed |
 
@@ -33,7 +34,7 @@ Every 429 and 503 carries `Retry-After` (seconds): about the typical service tim
 
 ## Admission control
 
-At most `max_concurrent` requests encode at once (`EMBEDDER_MAX_CONCURRENT`, default 2); the others wait in bounded queues instead of hanging. When a place frees up, the oldest waiting **interactive** request goes first, then bulk ones; among the waiting requests of one priority the tenant with the fewest requests running goes first (fair share). A request that waits longer than `EMBEDDER_MAX_WAIT_SECONDS` (30), or whose caller goes away, leaves the queue. Until API keys exist every caller is one tenant (`anonymous`), so the per-tenant queue acts as a second global limit. `GET /v1/limits` reports the limits and what runs and waits now; `/metrics` adds `embedder_embeddings_requests_total{status}`, `embedder_embeddings_rejected_total{reason}`, `embedder_embeddings_seconds`, `embedder_requests_running` and `embedder_requests_waiting{priority}`.
+At most `max_concurrent` requests encode at once (`EMBEDDER_MAX_CONCURRENT`, default 2); the others wait in bounded queues instead of hanging. When a place frees up, the oldest waiting **interactive** request goes first, then bulk ones; among the waiting requests of one priority the tenant with the fewest requests running goes first (fair share). A request that waits longer than `EMBEDDER_MAX_WAIT_SECONDS` (30) leaves the queue, and so does one whose caller disconnects (checked every 0.25 s while it waits and once more when its place is granted). A model that is in use by a request is not closed when another model evicts it: it closes when its last request ends. Until API keys exist every caller is one tenant (`anonymous`), so the per-tenant queue acts as a second global limit. `GET /v1/limits` reports the limits and what runs and waits now; `/metrics` adds `embedder_embeddings_requests_total{status}`, `embedder_embeddings_rejected_total{reason}`, `embedder_embeddings_seconds`, `embedder_requests_running` and `embedder_requests_waiting{priority}`.
 
 ## Models and settings
 

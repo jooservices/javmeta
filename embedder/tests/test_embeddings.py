@@ -213,3 +213,35 @@ def test_rejections_are_counted_by_reason(settings, behaviour):
             return text
 
     assert 'embedder_embeddings_rejected_total{reason="queue_full"} 1.0' in asyncio.run(scenario())
+
+
+def test_an_unknown_prefix_mode_is_refused_for_every_model(client):
+    assert post(client, {"model": "beta", "input": "x", "prefix_mode": "document"}).status_code == 400
+    assert post(client, {"model": "beta", "input": "x", "prefix_mode": "query"}).status_code == 200
+
+
+def test_a_body_that_breaks_the_contract_is_422_in_the_documented_envelope_and_counted(settings, behaviour):
+    with TestClient(create_app(settings, behaviour.factory, warm_up=False)) as client:
+        missing_model = client.post("/v1/embeddings", json={"input": "x"})
+        not_text = client.post("/v1/embeddings", json={"model": "alpha", "input": 5})
+        metrics = client.get("/metrics").text
+
+    assert missing_model.status_code == 422
+    assert missing_model.json()["error"]["type"] == "invalid_request" and "model" in missing_model.json()["error"]["message"]
+    assert not_text.status_code == 422 and "input" in not_text.json()["error"]["message"]
+    assert 'embedder_embeddings_requests_total{status="422"} 2.0' in metrics
+    assert "embedder_embeddings_seconds_count 2.0" in metrics
+
+
+def test_a_caller_that_is_gone_gets_499_and_nothing_is_embedded(settings, behaviour, monkeypatch):
+    from embedder_service.disconnect import ClientGone
+
+    async def gone(*_, **__):
+        raise ClientGone
+
+    monkeypatch.setattr("embedder_service.app.acquire_unless_gone", gone)
+    with TestClient(create_app(settings, behaviour.factory, warm_up=False)) as client:
+        response = post(client, {"model": "alpha", "input": "x"})
+
+    assert response.status_code == 499 and response.json()["error"]["type"] == "client_closed_request"
+    assert behaviour.loads == {}

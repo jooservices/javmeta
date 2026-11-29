@@ -80,18 +80,18 @@ class Admission:
         try:
             return await asyncio.wait_for(waiter.future, self._max_wait)
         except asyncio.TimeoutError:
-            self._forget(waiter)
+            self._abandon(waiter)
             raise Rejected(503, "wait_timeout", self._retry_after()) from None
         except asyncio.CancelledError:
-            if waiter.future.done() and not waiter.future.cancelled():
-                self.release(waiter.future.result())  # a place granted to a caller that is gone goes to the next one
-            else:
-                self._forget(waiter)
+            self._abandon(waiter)
             raise
 
-    def _forget(self, waiter: _Waiter) -> None:
-        """Take a waiter that gave up out of its queue (its future is already cancelled by whoever made it give up)."""
-        self._queues[waiter.priority].remove(waiter)
+    def _abandon(self, waiter: _Waiter) -> None:
+        """A waiter gives up. A place it was granted in the same moment goes back; a place in the queue is dropped."""
+        if waiter.future.done() and not waiter.future.cancelled():
+            self.release(waiter.future.result())
+        elif waiter in self._queues[waiter.priority]:
+            self._queues[waiter.priority].remove(waiter)
 
     def _grant(self, tenant: str, priority: str) -> Permit:
         self._running += 1
@@ -112,7 +112,9 @@ class Admission:
             if waiter is None:
                 return
             self._queues[waiter.priority].remove(waiter)
-            waiter.future.set_result(self._grant(waiter.tenant, waiter.priority))
+            # A waiter whose caller was cancelled a moment ago is still in the queue until its task wakes up: skip it.
+            if not waiter.future.done():
+                waiter.future.set_result(self._grant(waiter.tenant, waiter.priority))
 
     def _next(self) -> _Waiter | None:
         for priority in PRIORITIES:

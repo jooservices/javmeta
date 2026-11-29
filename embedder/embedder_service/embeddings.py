@@ -41,13 +41,11 @@ def prefix_for(spec: ModelSpec, requested_model: str, prefix_mode: str | None) -
 
     The legacy aliases javmeta-query and javmeta-passage keep meaning query and passage.
     """
+    if prefix_mode is not None and prefix_mode not in ("query", "passage", "none"):
+        return None
     if spec.prefix_style == "none":
         return ""
     mode = prefix_mode
     if mode is None:
         mode = "query" if requested_model.endswith("-query") else "passage"
-    if mode == "none":
-        return ""
-    if mode in ("query", "passage"):
-        return f"{mode}: "
-    return None
+    return "" if mode == "none" else f"{mode}: "

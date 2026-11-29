@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
@@ -15,6 +16,7 @@ from . import __version__
 from .admission import PRIORITIES, Admission, Rejected
 from .backend import BackendFactory, sentence_transformer_factory
 from .config import Settings, load_settings
+from .disconnect import ClientGone, acquire_unless_gone
 from .embeddings import EmbeddingRequest, check_limits, prefix_for
 from .health import HealthMonitor
 from .metrics import Metrics
@@ -56,6 +58,13 @@ def create_app(
         """Who is asking. Every request is the same tenant until API keys name the project."""
         return ANONYMOUS
 
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_: Request, exception: RequestValidationError) -> JSONResponse:
+        """A body that does not fit the contract answers 422 in the documented envelope and is counted like any answer."""
+        first = exception.errors()[0] if exception.errors() else {}
+        where = ".".join(str(part) for part in first.get("loc", ()) if part != "body")
+        return metrics.answered(error(422, "invalid_request", f"{where or 'the request'}: {first.get('msg', 'is not valid')}"), time.monotonic())
+
     @app.post("/v1/embeddings")
     async def create_embeddings(body: EmbeddingRequest, request: Request) -> Response:
         started = time.monotonic()
@@ -76,18 +85,24 @@ def create_app(
         if violation is not None:
             return metrics.answered(error(413, "payload_too_large", violation.message, reason=violation.reason, index=violation.index), started)
         try:
-            permit = await admission.acquire(tenant_of(request), priority)
+            permit = await acquire_unless_gone(admission, request, tenant_of(request), priority)
+        except ClientGone:
+            return metrics.answered(error(499, "client_closed_request", "the caller closed the connection"), started)
         except Rejected as refusal:
             metrics.rejected(refusal.reason)
             return metrics.answered(
                 error(refusal.status, "overloaded", f"the service is busy ({refusal.reason})", {"Retry-After": str(refusal.retry_after)}, reason=refusal.reason),
                 started,
             )
+        prefixed = [prefix + text for text in texts]
+
+        def embed() -> tuple[list[list[float]], int]:
+            # One lease for both calls: another request loading a model cannot close this one in between.
+            with registry.lease(spec.name) as backend:
+                return backend.encode(prefixed, body.normalize), backend.token_count(prefixed)
+
         try:
-            backend = await run_in_threadpool(registry.get, spec.name)
-            prefixed = [prefix + text for text in texts]
-            vectors = await run_in_threadpool(backend.encode, prefixed, body.normalize)
-            tokens = await run_in_threadpool(backend.token_count, prefixed)
+            vectors, tokens = await run_in_threadpool(embed)
         except Exception:  # noqa: BLE001 - a model that fails is a refusal to serve, not a crash of the service
             return metrics.answered(error(503, "model_unavailable", "the model could not embed the texts", {"Retry-After": "5"}), started)
         finally:

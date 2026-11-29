@@ -213,3 +213,43 @@ def test_retry_after_is_one_second_before_any_request_has_finished_and_never_abo
         admission.release(busy)
 
     run(scenario())
+
+
+def test_a_waiter_cancelled_just_before_a_release_is_skipped_and_the_place_goes_on():
+    async def scenario():
+        admission = Admission(slots=1, max_queue=5, max_queue_per_tenant=5, max_wait_seconds=5)
+        busy = await admission.acquire("a", "bulk")
+        gone = asyncio.create_task(admission.acquire("b", "bulk"))
+        await asyncio.sleep(0)
+        alive = asyncio.create_task(admission.acquire("c", "bulk"))
+        await asyncio.sleep(0)
+
+        gone.cancel()             # b's future is cancelled at once, its task has not run yet ...
+        admission.release(busy)   # ... and the release finds it first in the queue
+        permit = await asyncio.wait_for(alive, 1)
+        await asyncio.gather(gone, return_exceptions=True)
+
+        assert admission.snapshot().running == 1 and admission.snapshot().waiting["bulk"] == 0
+        admission.release(permit)
+        assert admission.snapshot().running == 0
+
+    run(scenario())
+
+
+def test_a_place_granted_in_the_moment_the_wait_runs_out_goes_back(monkeypatch):
+    async def scenario():
+        admission = Admission(slots=1, max_queue=5, max_queue_per_tenant=5, max_wait_seconds=5)
+        busy = await admission.acquire("a", "bulk")
+
+        async def deadline_after_the_grant(future, timeout):
+            admission.release(busy)   # the place is granted to this waiter ...
+            raise asyncio.TimeoutError  # ... and the deadline fires in the same moment
+
+        monkeypatch.setattr("embedder_service.admission.asyncio.wait_for", deadline_after_the_grant)
+        with pytest.raises(Rejected) as refused:
+            await admission.acquire("b", "bulk")
+
+        assert refused.value.reason == "wait_timeout"
+        assert admission.snapshot().running == 0, "the permit nobody owns must go back"
+
+    run(scenario())
