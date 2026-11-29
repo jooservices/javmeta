@@ -15,6 +15,8 @@ class EmbeddingBackend(Protocol):
 
     def encode(self, texts: Sequence[str], normalize: bool) -> list[list[float]]: ...
 
+    def token_count(self, texts: Sequence[str]) -> int: ...
+
     def close(self) -> None: ...
 
 
@@ -41,6 +43,13 @@ class SentenceTransformerBackend:
             raise RuntimeError("the model is not loaded")
         vectors = self._model.encode(list(texts), normalize_embeddings=normalize, convert_to_numpy=True)
         return [vector.tolist() for vector in vectors]
+
+    def token_count(self, texts: Sequence[str]) -> int:
+        """The tokens the model reads for these texts (special tokens included), by its own tokenizer."""
+        if self._model is None:
+            raise RuntimeError("the model is not loaded")
+        encoded = self._model.tokenizer(list(texts), add_special_tokens=True, truncation=False)
+        return sum(len(ids) for ids in encoded["input_ids"])
 
     def close(self) -> None:
         self._model = None

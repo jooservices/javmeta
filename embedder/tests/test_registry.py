@@ -77,3 +77,34 @@ def test_closing_the_registry_closes_every_loaded_model(settings, behaviour):
     assert len(behaviour.backends) == 2
     assert all(instance.closed for instance in behaviour.backends)
     assert not any(s.loaded for s in registry.status())
+
+
+def test_a_model_in_use_is_not_closed_when_it_is_evicted_but_when_its_request_ends(settings, behaviour):
+    registry = ModelRegistry(settings, behaviour.factory)
+    with registry.lease("alpha") as alpha:
+        registry.get("beta")
+        registry.get("gamma")   # alpha is the least recently used and leaves the registry ...
+
+        assert not alpha.closed, "... but a request still uses it"
+        assert [s.name for s in registry.status() if s.loaded] == ["beta", "gamma"]
+
+    assert alpha.closed
+
+
+def test_a_model_that_is_not_in_use_is_closed_at_once_when_it_is_evicted(settings, behaviour):
+    registry = ModelRegistry(settings, behaviour.factory)
+    with registry.lease("alpha") as alpha:
+        pass
+    registry.get("beta"); registry.get("alpha"); registry.get("gamma")   # beta leaves
+
+    assert not alpha.closed
+    assert behaviour.backends[1].closed
+
+
+def test_two_requests_on_one_model_keep_it_open_until_both_end(settings, behaviour):
+    registry = ModelRegistry(settings, behaviour.factory)
+    with registry.lease("alpha") as first:
+        with registry.lease("alpha"):
+            registry.get("beta"); registry.get("gamma")
+        assert not first.closed
+    assert first.closed

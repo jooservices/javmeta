@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import threading
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from .backend import BackendFactory, EmbeddingBackend
@@ -31,6 +33,9 @@ class ModelRegistry:
         self._lock = threading.RLock()
         self._loaded: OrderedDict[str, EmbeddingBackend] = OrderedDict()
         self._load_seconds: dict[str, float] = {}
+        # Backends in use by a request are not closed under it: an evicted one closes when its last request is done.
+        self._leases: Counter[int] = Counter()
+        self._evicted: dict[int, EmbeddingBackend] = {}
 
     def resolve(self, name: str) -> ModelSpec:
         spec = self._settings.model(name)
@@ -53,9 +58,29 @@ class ModelRegistry:
             self._loaded[spec.name] = backend
             while len(self._loaded) > self._settings.max_loaded_models:
                 evicted_name, evicted = self._loaded.popitem(last=False)
-                evicted.close()
                 self._load_seconds.pop(evicted_name, None)
+                if self._leases[id(evicted)] > 0:
+                    self._evicted[id(evicted)] = evicted
+                else:
+                    evicted.close()
             return backend
+
+    @contextmanager
+    def lease(self, name: str) -> Iterator[EmbeddingBackend]:
+        """The backend of a model for the length of one request: it cannot be closed under the caller."""
+        with self._lock:
+            backend = self.get(name)
+            self._leases[id(backend)] += 1
+        try:
+            yield backend
+        finally:
+            with self._lock:
+                self._leases[id(backend)] -= 1
+                if self._leases[id(backend)] <= 0:
+                    del self._leases[id(backend)]
+                    evicted = self._evicted.pop(id(backend), None)
+                    if evicted is not None:
+                        evicted.close()
 
     def status(self) -> list[ModelStatus]:
         with self._lock:
