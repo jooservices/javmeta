@@ -32,11 +32,16 @@ class FakeBackend:
         self.loaded = True
 
     def encode(self, texts: Sequence[str], normalize: bool) -> list[list[float]]:
+        self.behaviour.started.release()
+        self.behaviour.gate.wait(timeout=5)
         if self.behaviour.fail_encode:
             raise RuntimeError("out of memory")
         self.encoded.append(list(texts))
         size = self.behaviour.wrong_size or self.spec.dimensions
         return [[1.0] * size for _ in texts]
+
+    def token_count(self, texts: Sequence[str]) -> int:
+        return sum(len(text.split()) for text in texts)
 
     def close(self) -> None:
         self.closed = True
@@ -53,8 +58,11 @@ class Behaviour:
         self.release_load = threading.Event()
         self.wrong_size = 0
         self.loads: dict[str, int] = {}
-        self.backends: list[FakeBackend] = []
+        # When set, encode waits for the gate: a test holds the slots busy and opens the gate when it is done.
         self.gate = threading.Event()
+        self.gate.set()
+        self.started = threading.Semaphore(0)
+        self.backends: list[FakeBackend] = []
 
     def factory(self, spec: ModelSpec, settings: Settings) -> FakeBackend:
         backend = FakeBackend(spec, settings, self)

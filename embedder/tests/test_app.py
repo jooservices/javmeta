@@ -75,7 +75,18 @@ def test_limits_report_the_configured_limits(settings, behaviour):
     with TestClient(create_app(settings, behaviour.factory, warm_up=False)) as client:
         body = client.get("/v1/limits").json()
 
-    assert body == {"max_text_chars": 4000, "max_batch_size": 64, "max_batch_chars": 64000, "default_model": "alpha"}
+    assert body == {
+        "max_text_chars": 4000,
+        "max_batch_size": 64,
+        "max_batch_chars": 64000,
+        "default_model": "alpha",
+        "max_concurrent": 2,
+        "max_queue": 64,
+        "max_queue_per_tenant": 16,
+        "max_wait_seconds": 30.0,
+        "running": 0,
+        "waiting": {"interactive": 0, "bulk": 0},
+    }
 
 
 def test_metrics_report_readiness_and_the_models_in_memory(settings, behaviour):

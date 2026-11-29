@@ -22,6 +22,11 @@ class FakeSentenceTransformer:
     def __init__(self, hf_id, cache_folder):
         FakeSentenceTransformer.created.append((hf_id, cache_folder))
 
+    @staticmethod
+    def tokenizer(texts, add_special_tokens, truncation):
+        assert add_special_tokens is True and truncation is False
+        return {"input_ids": [list(range(len(text.split()) + 2)) for text in texts]}
+
     def encode(self, texts, normalize_embeddings, convert_to_numpy):
         assert normalize_embeddings is True and convert_to_numpy is True
         return [FakeVector([float(len(text)), 0.5]) for text in texts]
@@ -51,11 +56,20 @@ def test_the_backend_loads_the_model_into_the_cache_directory_with_the_configure
     assert backend.encode(["ab", "abc"], True) == [[2.0, 0.5], [3.0, 0.5]]
 
 
-def test_a_backend_that_is_not_loaded_cannot_encode(fake_libraries):
+def test_tokens_are_counted_by_the_tokenizer_of_the_model_with_its_special_tokens(fake_libraries):
+    backend = SentenceTransformerBackend(ModelSpec("alpha", "org/alpha", 2, "v1"), Settings())
+    backend.load()
+
+    assert backend.token_count(["one two", "three"]) == (2 + 2) + (1 + 2)
+
+
+def test_a_backend_that_is_not_loaded_cannot_encode_or_count(fake_libraries):
     backend = SentenceTransformerBackend(ModelSpec("alpha", "org/alpha", 2, "v1"), Settings())
 
     with pytest.raises(RuntimeError, match="not loaded"):
         backend.encode(["x"], True)
+    with pytest.raises(RuntimeError, match="not loaded"):
+        backend.token_count(["x"])
 
 
 def test_closing_a_backend_drops_the_model(fake_libraries):

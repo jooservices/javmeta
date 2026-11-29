@@ -50,6 +50,11 @@ class Settings:
     max_text_chars: int = 4000
     max_batch_size: int = 64
     max_batch_chars: int = 64000
+    # Admission control: how many requests encode at once, how many may wait (in all and per tenant), and for how long.
+    max_concurrent: int = 2
+    max_queue: int = 64
+    max_queue_per_tenant: int = 16
+    max_wait_seconds: float = 30.0
     health_probe_text: str = "health probe"
     health_cache_seconds: float = 30.0
     extra: Mapping[str, str] = field(default_factory=dict)
@@ -127,6 +132,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         max_text_chars=_integer(env, "EMBEDDER_MAX_TEXT_CHARS", base.max_text_chars, 1, 1_000_000),
         max_batch_size=_integer(env, "EMBEDDER_MAX_BATCH_SIZE", base.max_batch_size, 1, 4096),
         max_batch_chars=_integer(env, "EMBEDDER_MAX_BATCH_CHARS", base.max_batch_chars, 1, 100_000_000),
+        max_concurrent=_integer(env, "EMBEDDER_MAX_CONCURRENT", base.max_concurrent, 1, 64),
+        max_queue=_integer(env, "EMBEDDER_MAX_QUEUE", base.max_queue, 0, 100_000),
+        max_queue_per_tenant=_integer(env, "EMBEDDER_MAX_QUEUE_PER_TENANT", base.max_queue_per_tenant, 0, 100_000),
+        max_wait_seconds=float(_integer(env, "EMBEDDER_MAX_WAIT_SECONDS", int(base.max_wait_seconds), 1, 3600)),
         health_cache_seconds=float(_integer(env, "EMBEDDER_HEALTH_CACHE_SECONDS", int(base.health_cache_seconds), 0, 3600)),
     )
     if settings.model(default_model) is None:
