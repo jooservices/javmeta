@@ -36,6 +36,13 @@ def test_the_environment_overrides_the_limits():
         {"EMBEDDER_MODELS": '[{"name": "a"}]'},
         {"EMBEDDER_MODELS": '[{"name":"a","hf_id":"x/a","dimensions":0}]'},
         {"EMBEDDER_MODELS": '[{"name":"a","hf_id":"x/a","dimensions":4,"prefix_style":"other"}]'},
+        {"EMBEDDER_MODELS": '[{"name":"a","dimensions":4}]'},
+        {"EMBEDDER_MODELS": '[{"hf_id":"x/a","dimensions":4}]'},
+        {"EMBEDDER_MODELS": '[{"name":"a","hf_id":"x/a","dimensions":4.9}]'},
+        {"EMBEDDER_MODELS": '[{"name":"a","hf_id":"x/a","dimensions":true}]'},
+        {"EMBEDDER_MODELS": '[{"name":"a","hf_id":"x/a","dimensions":"4"}]'},
+        {"EMBEDDER_MODELS": '[{"name":"a","hf_id":"x/a","dimensions":4,"aliases":"old"}]'},
+        {"EMBEDDER_MODELS": '[{"name":"a","hf_id":"x/a","dimensions":4,"aliases":[1]}]'},
         {"EMBEDDER_MODELS": '[{"name":"a","hf_id":"x/a","dimensions":4},{"name":"a","hf_id":"x/b","dimensions":4}]'},
     ],
 )

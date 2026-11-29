@@ -185,5 +185,10 @@ echo '# changed' >> "$root/embedder/embedder_service/__init__.py"
 run --apply --with-embedder
 cp "$fixture/init.bak" "$root/embedder/embedder_service/__init__.py"
 grep -q 'CHANGED: embedder module __init__.py' <<< "$output" && grep -q 'UNIT: restart embedder.service' <<< "$output" && ! grep -q 'restart playwright' <<< "$output" || fail 'new embedder code did not restart the embedder alone'
+# A virtual environment whose pip bootstrap failed (a python, no pip) is made again; a complete one is left alone.
+rm -f "$ns/opt/embedder/venv/bin/pip"
+: > "$CALLS"
+run --apply --with-embedder
+grep -q '^python3 -m venv' "$CALLS" && [[ -x "$ns/opt/embedder/venv/bin/pip" ]] && grep -q 'CHANGED: embedder virtual environment' <<< "$output" || fail 'an environment without pip was not repaired'
 rm "$fixture/bin/python3"
-echo 'OK (21 vmtools scenarios)'
+echo 'OK (22 vmtools scenarios)'

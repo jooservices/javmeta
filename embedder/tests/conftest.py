@@ -12,18 +12,19 @@ from embedder_service.config import ModelSpec, Settings
 class FakeBackend:
     """A model without weights: its load can be slow, fail, or return the wrong shape."""
 
-    instances: list["FakeBackend"] = []
-
     def __init__(self, spec: ModelSpec, settings: Settings, behaviour: "Behaviour") -> None:
         self.spec = spec
         self.behaviour = behaviour
         self.closed = False
         self.loaded = False
         self.encoded: list[list[str]] = []
-        FakeBackend.instances.append(self)
 
     def load(self) -> None:
         self.behaviour.loads[self.spec.name] = self.behaviour.loads.get(self.spec.name, 0) + 1
+        self.behaviour.loading.set()
+        if self.behaviour.hold_load:
+            # A test that holds the load opens `release_load` when it has looked at the not-ready service.
+            self.behaviour.release_load.wait(timeout=5)
         if self.behaviour.load_delay:
             time.sleep(self.behaviour.load_delay)
         if self.behaviour.fail_load:
@@ -47,17 +48,22 @@ class Behaviour:
         self.load_delay = 0.0
         self.fail_load = False
         self.fail_encode = False
+        self.hold_load = False
+        self.loading = threading.Event()
+        self.release_load = threading.Event()
         self.wrong_size = 0
         self.loads: dict[str, int] = {}
+        self.backends: list[FakeBackend] = []
         self.gate = threading.Event()
 
     def factory(self, spec: ModelSpec, settings: Settings) -> FakeBackend:
-        return FakeBackend(spec, settings, self)
+        backend = FakeBackend(spec, settings, self)
+        self.backends.append(backend)
+        return backend
 
 
 @pytest.fixture
 def behaviour() -> Behaviour:
-    FakeBackend.instances.clear()
     return Behaviour()
 
 

@@ -184,8 +184,12 @@ step_embedder() {
   marker="$(host_path /opt/embedder)/.dependencies-installed"
   [[ -d "$source/embedder_service" && -f "$source/requirements.production.txt" ]] || fail "$source/embedder_service and requirements.production.txt are missing"
   if [[ -n "$prefix" ]]; then record OK 'account embedder (disposable namespace: not checked)'
-  elif id -u embedder >/dev/null 2>&1; then record OK 'account embedder'
-  else act 'create the embedder account' useradd --system --user-group --home-dir /var/lib/embedder --shell /usr/sbin/nologin embedder; fi
+  else
+    # The unit names both the user and the group, so each is made on its own when it is missing.
+    if getent group embedder >/dev/null 2>&1; then record OK 'group embedder'; else act 'create the embedder group' groupadd --system embedder; fi
+    if id -u embedder >/dev/null 2>&1; then record OK 'account embedder'
+    else act 'create the embedder account' useradd --system --gid embedder --home-dir /var/lib/embedder --shell /usr/sbin/nologin embedder; fi
+  fi
   # The code belongs to root: the service account can read it and cannot change it.
   for file in "$app" "$app/embedder_service" "$venv"; do
     if [[ -d "$file" ]]; then record OK "directory $file"; else act "create directory $file" install -d -m 755 "$file"; fi
@@ -196,9 +200,10 @@ step_embedder() {
   done
   wanted="$(sha256sum "$source/requirements.production.txt" | cut -d' ' -f1)"
   [[ ! -f "$marker" ]] || installed="$(cat "$marker")"
-  if [[ -x "$venv/bin/python" && "$installed" == "$wanted" ]]; then record OK 'embedder virtual environment'
+  if [[ -x "$venv/bin/python" && -x "$venv/bin/pip" && "$installed" == "$wanted" ]]; then record OK 'embedder virtual environment'
   elif (( apply )); then
-    [[ -x "$venv/bin/python" ]] || python3 -m venv "$venv" >&2 || fail 'could not create the embedder virtual environment'
+    # An environment whose pip bootstrap failed has a python and no pip: it is made again, a complete one is left alone.
+    { [[ -x "$venv/bin/python" && -x "$venv/bin/pip" ]] || python3 -m venv "$venv" >&2; } || fail 'could not create the embedder virtual environment'
     rm -f -- "$marker"
     # The CPU build of PyTorch first (the default wheel pulls the CUDA libraries), then the rest.
     "$venv/bin/pip" install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu 'torch==2.15.0+cpu' >&2 || fail 'could not install PyTorch'
@@ -253,7 +258,10 @@ step_units() {
       # A namespace has no systemd to ask: a unit that is new is the only one to enable and start; a changed one restarts below.
       if printf '%s\n' "${new_units[@]:-}" | grep -Fxq "$unit"; then control enable --now "$unit"; started+=("$unit"); fi
     elif ! systemctl is-enabled --quiet "$unit" 2>/dev/null || ! systemctl is-active --quiet "$unit" 2>/dev/null; then
-      control enable --now "$unit" >&2 || fail "could not enable $unit"; record CHANGED "enable and start $unit"; started+=("$unit")
+      active_before=0; ! systemctl is-active --quiet "$unit" 2>/dev/null || active_before=1
+      control enable --now "$unit" >&2 || fail "could not enable $unit"; record CHANGED "enable and start $unit"
+      # `enable --now` starts a unit that was stopped; it does not restart one that was already running the old files.
+      (( active_before )) || started+=("$unit")
     fi
   done
   if (( apply )); then

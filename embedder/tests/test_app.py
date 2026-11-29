@@ -15,11 +15,13 @@ def wait_until(condition, timeout=3.0):
 
 
 def test_health_is_not_ready_before_the_default_model_loads_and_ready_after(settings, behaviour):
-    behaviour.load_delay = 0.3
+    behaviour.hold_load = True
     with TestClient(create_app(settings, behaviour.factory)) as client:
+        assert behaviour.loading.wait(timeout=3), "the warm-up did not start loading"
         before = client.get("/health")
         assert before.status_code == 503
         assert before.json()["status"] == "not_ready"
+        behaviour.release_load.set()
 
         assert wait_until(lambda: client.get("/health").status_code == 200)
         after = client.get("/health").json()

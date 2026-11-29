@@ -82,18 +82,24 @@ def _models(raw: str) -> tuple[ModelSpec, ...]:
     for item in decoded:
         if not isinstance(item, dict):
             raise ConfigError("every entry of EMBEDDER_MODELS must be an object")
+        aliases = item.get("aliases", [])
+        if not isinstance(aliases, list) or not all(isinstance(alias, str) for alias in aliases):
+            raise ConfigError("aliases must be a JSON list of strings")
+        dimensions = item.get("dimensions")
+        if isinstance(dimensions, bool) or not isinstance(dimensions, int):
+            raise ConfigError("dimensions must be a whole number")
         try:
             specs.append(
                 ModelSpec(
                     name=str(item["name"]),
                     hf_id=str(item["hf_id"]),
-                    dimensions=int(item["dimensions"]),
+                    dimensions=dimensions,
                     version=str(item.get("version", item["hf_id"])),
                     prefix_style=str(item.get("prefix_style", "none")),
-                    aliases=tuple(str(alias) for alias in item.get("aliases", [])),
+                    aliases=tuple(aliases),
                 )
             )
-        except (KeyError, TypeError, ValueError) as error:
+        except KeyError as error:
             raise ConfigError(f"an entry of EMBEDDER_MODELS needs name, hf_id and dimensions: {error}") from error
     names = [name for spec in specs for name in (spec.name, *spec.aliases)]
     if len(names) != len(set(names)):

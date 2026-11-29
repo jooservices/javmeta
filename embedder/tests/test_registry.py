@@ -3,7 +3,6 @@ import threading
 import pytest
 
 from embedder_service.registry import ModelRegistry, UnknownModel
-from tests.conftest import FakeBackend
 
 
 def test_a_model_loads_when_it_is_first_asked_for_and_only_once(settings, behaviour):
@@ -75,5 +74,6 @@ def test_closing_the_registry_closes_every_loaded_model(settings, behaviour):
 
     registry.close()
 
-    assert all(instance.closed for instance in FakeBackend.instances)
+    assert len(behaviour.backends) == 2
+    assert all(instance.closed for instance in behaviour.backends)
     assert not any(s.loaded for s in registry.status())
