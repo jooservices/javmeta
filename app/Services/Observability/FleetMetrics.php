@@ -98,25 +98,32 @@ final class FleetMetrics
         }
 
         $since = now()->subMinute();
-        foreach ([
-            'crawl_queue_done_1m' => $this->tables('crawl_queue')->where('status', CrawlQueue::STATUS_DONE)->where('updated_at', '>=', $since),
-            'crawl_queue_failed_1m' => $this->tables('crawl_queue')->where('last_failed_at', '>=', $since),
-        ] as $metric => $query) {
-            foreach ($query->selectRaw('kind, COUNT(*) AS total')->groupBy('kind')->get() as $row) {
-                $points[] = ['name' => MetricStreams::NAMES[$metric], 'value' => (int) $row->total, 'labels' => ['kind' => (string) $row->kind]];
+        // A finished row keeps no completion time: a successful attempt of the last minute stands for a row done.
+        $done = $this->tables('crawl_fetch_attempts')->where('outcome', 'ok')->where('created_at', '>=', $since)
+            ->selectRaw('kind, COUNT(DISTINCT crawl_queue_id) AS total')->groupBy('kind')->get();
+        $failed = $this->tables('crawl_queue')->where('last_failed_at', '>=', $since)
+            ->selectRaw('kind, COUNT(*) AS total')->groupBy('kind')->get();
+        foreach (['crawl_queue_done_1m' => $done, 'crawl_queue_failed_1m' => $failed] as $metric => $rows) {
+            foreach ($rows as $row) {
+                if ($row->kind !== null) {
+                    $points[] = ['name' => MetricStreams::NAMES[$metric], 'value' => (int) $row->total, 'labels' => ['kind' => (string) $row->kind]];
+                }
             }
         }
 
+        // A row without a due time is claimable at once, so it counts as due with an age of zero.
         $due = $this->tables('crawl_queue')
             ->whereIn('status', [CrawlQueue::STATUS_PENDING, CrawlQueue::STATUS_RETRY_PENDING])
-            ->where('next_attempt_at', '<=', now())
+            ->where(static function (Builder $query): void {
+                $query->whereNull('next_attempt_at')->orWhere('next_attempt_at', '<=', now());
+            })
             ->selectRaw('kind, MIN(next_attempt_at) AS oldest')
             ->groupBy('kind')
             ->get();
         foreach ($due as $row) {
             $points[] = [
                 'name' => MetricStreams::NAMES['crawl_queue_oldest_due_age_seconds'],
-                'value' => max(0, (int) CarbonImmutable::parse($row->oldest)->diffInSeconds(now())),
+                'value' => $row->oldest === null ? 0 : max(0, (int) CarbonImmutable::parse($row->oldest)->diffInSeconds(now())),
                 'labels' => ['kind' => (string) $row->kind],
             ];
         }

@@ -83,13 +83,14 @@ class CrawlerxClient
 
     public function fetchQueueRow(CrawlQueue $row): CrawlerxFetchResult
     {
+        $trace = ['queue_row_id' => $row->id, 'lane' => $row->claimed_lane];
         if ($row->claimed_lane !== 'retry') {
             return match ($row->kind) {
-                CrawlQueue::KIND_LISTING => $this->fetchListing($row->source_slug, $row->url),
-                CrawlQueue::KIND_DETAIL => $this->fetchDetail($row->source_slug, $row->url),
-                CrawlQueue::KIND_PERFORMER_LISTING => $this->fetchPerformerListing($row->source_slug, $row->url),
-                CrawlQueue::KIND_PERFORMER_DETAIL => $this->fetchPerformerDetail($row->source_slug, $row->url),
-                CrawlQueue::KIND_GALLERY => $this->fetchGallery($row->source_slug, $row->url),
+                CrawlQueue::KIND_LISTING => $this->fetch($row->source_slug, $row->url, CrawlType::Listing, [], $trace),
+                CrawlQueue::KIND_DETAIL => $this->fetch($row->source_slug, $row->url, CrawlType::Detail, [], $trace),
+                CrawlQueue::KIND_PERFORMER_LISTING => $this->fetch($row->source_slug, $row->url, CrawlType::PerformerListing, [], $trace),
+                CrawlQueue::KIND_PERFORMER_DETAIL => $this->fetch($row->source_slug, $row->url, CrawlType::PerformerDetail, [], $trace),
+                CrawlQueue::KIND_GALLERY => $this->fetch($row->source_slug, $row->url, CrawlType::Gallery, [], $trace),
                 default => CrawlerxFetchResult::failure(self::ERROR_PARSE_FAILED, 'Unsupported crawl queue kind.'),
             };
         }
@@ -104,7 +105,7 @@ class CrawlerxClient
         };
         $profile = (array) config('javmeta_queues.retry.fetch_profile', []);
 
-        return $this->fetch($row->source_slug, $row->url, $type, $profile, ['queue_row_id' => $row->id, 'lane' => $row->claimed_lane]);
+        return $this->fetch($row->source_slug, $row->url, $type, $profile, $trace);
     }
 
     /**

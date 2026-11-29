@@ -74,6 +74,9 @@ final class FleetMetricsTest extends TestCase
         CrawlQueue::factory()->create(['kind' => 'detail', 'status' => CrawlQueue::STATUS_PENDING, 'next_attempt_at' => now()->subMinutes(2)]);
         $busy = CrawlQueue::factory()->create(['kind' => 'listing', 'status' => CrawlQueue::STATUS_CLAIMED, 'started_at' => now()]);
         $busy->forceFill(['claimed_lane' => 'browser'])->save();
+        CrawlQueue::factory()->create(['kind' => 'performer_detail', 'status' => CrawlQueue::STATUS_PENDING, 'next_attempt_at' => null]);
+        $this->recordAttempt('http', 100, 200, null, 'ok');
+        DB::table('crawl_fetch_attempts')->update(['kind' => 'detail', 'crawl_queue_id' => $busy->id]);
         $failed = CrawlQueue::factory()->create(['kind' => 'detail', 'status' => CrawlQueue::STATUS_FAILED]);
         $failed->forceFill(['last_failed_at' => now()->subSeconds(5)])->save();
 
@@ -83,6 +86,8 @@ final class FleetMetricsTest extends TestCase
 
         self::assertSame(2, self::value($queue, 'crawl_queue_by_lane_kind', ['lane' => 'unclaimed', 'kind' => 'detail', 'status' => 'pending']));
         self::assertSame(1, self::value($queue, 'crawl_queue_failed_1m', ['kind' => 'detail']));
+        self::assertSame(1, self::value($queue, 'crawl_queue_done_1m', ['kind' => 'detail']));
+        self::assertSame(0, self::value($queue, 'crawl_queue_oldest_due_age_seconds', ['kind' => 'performer_detail']));
         self::assertEqualsWithDelta(300, self::value($queue, 'crawl_queue_oldest_due_age_seconds', ['kind' => 'detail']), 5);
         self::assertSame(1, self::value($workers, 'crawl_running_by_lane_kind', ['lane' => 'browser', 'kind' => 'listing']));
     }

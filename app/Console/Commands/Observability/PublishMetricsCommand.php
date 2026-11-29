@@ -125,8 +125,8 @@ final class PublishMetricsCommand extends Command
             $this->postgresCapacityMetrics(),
             $this->postgresConnectionBudgetMetrics($workerLayout, $connectionBudget),
             $this->alertMetricPoints($alertMetrics),
-            MetricFamilies::when('workers', fn(): array => array_merge($this->horizonWorkerMetrics(), $fleet->workers())),
-            MetricFamilies::when('host', fn(): array => $this->nodeMetrics($nodeSamples, $sampleAggregator)),
+            MetricFamilies::when('workers', fn(): array => array_merge($this->horizonWorkerMetrics(), $fleet->workers(), $this->nodeMetrics($nodeSamples, $sampleAggregator, resources: false))),
+            MetricFamilies::when('host', fn(): array => $this->nodeMetrics($nodeSamples, $sampleAggregator, workers: false)),
             $reportMetrics->points(),
             [[
                 'name' => MetricStreams::NAMES['mongo_archive_write_failures'],
@@ -241,7 +241,7 @@ final class PublishMetricsCommand extends Command
     }
 
     /** @return list<array{name: string, value: float|int, labels: array<string, string>}> */
-    private function nodeMetrics(NodeSampleStore $samples, NodeSampleAggregator $aggregator): array
+    private function nodeMetrics(NodeSampleStore $samples, NodeSampleAggregator $aggregator, bool $resources = true, bool $workers = true): array
     {
         $now = CarbonImmutable::now();
         $nodes = $aggregator->aggregate(
@@ -252,11 +252,11 @@ final class PublishMetricsCommand extends Command
         );
         $points = [];
         foreach ($nodes as $node => $sample) {
-            foreach ([
+            foreach ($resources ? [
                 'cpu_latest' => 'node_cpu_percent',
                 'mem_available_bytes' => 'node_mem_available_bytes',
                 'disk_used_percent' => 'node_disk_used_percent',
-            ] as $field => $metric) {
+            ] : [] as $field => $metric) {
                 if (is_numeric($sample[$field] ?? null)) {
                     $points[] = [
                         'name' => MetricStreams::NAMES[$metric],
@@ -265,7 +265,7 @@ final class PublishMetricsCommand extends Command
                     ];
                 }
             }
-            foreach ((array) ($sample['workers']['lanes'] ?? []) as $lane => $counts) {
+            foreach ($workers ? (array) ($sample['workers']['lanes'] ?? []) : [] as $lane => $counts) {
                 foreach (['busy', 'idle', 'total'] as $state) {
                     $points[] = [
                         'name' => MetricStreams::NAMES['workers'],
