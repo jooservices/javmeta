@@ -222,3 +222,20 @@ Exit codes: `0` every check matches, `1` at least one difference, `2` usage erro
 - The browser, the modules and Chromium are installed as the service account, so the services find them. A hand-built `crawlerx-fetch.service` is stopped and kept aside as `crawlerx-fetch.service.retired-<time>` before `playwright.service` takes its name as an alias. A changed unit, a new FlareSolverr or new fetch server files restart that service, and a restart that is due survives a failed run (`/var/lib/xcrawler-vmtools/pending-*`).
 - The playwright unit keeps the `crawlerx-fetch.service` alias used by the earlier hand-built host.
 
+## Fleet rolling deploy
+
+`deploy/fleet.sh deploy --fleet FILE --ref REF [--apply] [--host NAME]... [--tolerance PERCENT] [--minutes M] [--settle SECONDS] [--json]` releases a ref host by host, in the order of the fleet file (put the canary first). Without `--apply` it only prints the plan and makes no connection.
+
+For each host:
+
+1. `node-ops.sh baseline` reads this node's successful fetch attempts of the last `--minutes` (default 5).
+2. The release step runs on the host: a fresh clone of `REF` from the host's `repo_url` and `deploy/install.sh --non-interactive --config <answers> --ref REF --apply <install_flags>`; `answers` is the private answers file that stays on the host. A host may carry its own `deploy_command` instead (it receives `$REF`).
+3. After `--settle` seconds (default 120) the gates run on the host: `staging:readiness`, `health:startup` (web and worker for a primary, worker for a worker), Horizon running, and the throughput of the same window at least `100 - --tolerance` percent (default 50) of the baseline.
+4. A failed gate rolls that host back (`current` returns to the newest earlier release, the units restart) and the rollout stops; later hosts are `skipped`. A gate that cannot be decided stops the rollout without rolling back.
+
+Exit codes: `0` every host deployed, `1` a release step or a gate failed (the host was rolled back, the rollout stopped), `2` usage error, `3` a gate could not be decided, `4` a host could not be reached, `5` a rollback failed (look at the host). `--json` prints the report: `{ref, stopped_at, hosts: [{name, state, detail, gates}]}` with the states `planned`, `deployed`, `rolled_back`, `rollback_failed`, `deploy_failed`, `undecided`, `unreachable`, `skipped`.
+
+`fleet.sh rollback --fleet FILE --host NAME... [--apply]` returns the named hosts to their previous release (always explicit hosts; a plan without `--apply`). `fleet.sh status --fleet FILE [--host NAME]... [--json]` reads the current and previous release of each host without changing anything.
+
+Until the sudo grant of `refresh-units.sh` is decided (BH-ops-010), a fleet host that is not yet able to refresh its units through the service account needs `"install_flags": ["--no-systemd", "--no-start"]`, and the units are refreshed by the operator.
+
