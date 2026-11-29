@@ -28,8 +28,8 @@ load_fleet() {
   jq -e '[.hosts[].name] | length == (unique | length)' "$file" >/dev/null || die_usage 'host names must be unique'
   jq -e 'all(.hosts[]; (.ssh | test("^[A-Za-z0-9_.@-]+$")) and (.name | test("^[A-Za-z0-9_.-]+$")))' "$file" >/dev/null || die_usage 'host names and ssh targets may only contain letters, digits, . _ @ -'
   # The same constraints deploy/parity.sh applies, so a bad entry is a usage error here and not an unreachable host.
-  jq -e 'all(.hosts[]; (.target | test("^/[a-zA-Z0-9_./-]+$") and . != "/") and (.service_user | test("^[a-z_][a-z0-9_-]*$") and . != "root") and ((.unit_prefix // "x") | test("^[a-zA-Z0-9_-]+$")) and ((.php_binary // "/x") | test("^/[a-zA-Z0-9_./+-]+$")) and ((.embedder_port // 1 | tostring) | test("^[0-9]{1,5}$")))' "$file" >/dev/null \
-    || die_usage 'a host entry has an invalid target, service_user, unit_prefix, php_binary or embedder_port'
+  jq -e 'all(.hosts[]; (.target | test("^/[a-zA-Z0-9_./-]+$") and . != "/") and (.service_user | test("^[a-z_][a-z0-9_-]*$") and . != "root") and ((.unit_prefix // "x") | test("^[a-zA-Z0-9_-]+$")) and ((.php_binary // "/x") | test("^/[a-zA-Z0-9_./+-]+$")) and ((.embedder_port // 1 | tostring) | test("^[0-9]{1,5}$")) and all((.fpm_unit, .nginx_unit, .exporter_unit); (. // "x") | test("^[a-zA-Z0-9_@.-]+$")))' "$file" >/dev/null \
+    || die_usage 'a host entry has an invalid target, service_user, unit_prefix, php_binary, embedder_port or unit name'
 }
 
 # Aligns tab separated rows into columns.
@@ -115,12 +115,17 @@ load_deploy_entries() {
 
 # Runs one node-ops command on a host; the script travels as a stream and runs from a private temporary directory.
 remote_ops() { # ENTRY COMMAND ARGS...
-  local entry="$1" operation="$2" host target user role prefix quoted
+  local entry="$1" operation="$2" host target user role prefix quoted value field
   shift 2
   host="$(jq -r '.ssh' <<< "$entry")" target="$(jq -r '.target' <<< "$entry")" user="$(jq -r '.service_user' <<< "$entry")" role="$(jq -r '.role' <<< "$entry")"
   prefix="$(jq -r '.unit_prefix // empty' <<< "$entry")"
   local -a args=("$operation" --target "$target" --service-user "$user" --role "$role")
   [[ -z "$prefix" ]] || args+=(--unit-prefix "$prefix")
+  # The values the host was installed with: its own PHP binary and unit names, not the manifest defaults.
+  for field in php_binary:--php-binary fpm_unit:--fpm-unit nginx_unit:--nginx-unit exporter_unit:--exporter-unit; do
+    value="$(jq -r --arg f "${field%%:*}" '.[$f] // empty' <<< "$entry")"
+    [[ -z "$value" ]] || args+=("${field##*:}" "$value")
+  done
   args+=("$@")
   quoted="$(printf '%q ' "${args[@]}")"
   tar -C "$root" -c deploy/node-ops.sh deploy/manifest.json \
@@ -135,7 +140,7 @@ remote_deploy() { # ENTRY REF
   if [[ -n "$command" ]]; then ssh "${ssh_options[@]}" "$host" "export REF=$(printf '%q' "$ref"); $command"; return; fi
   repo="$(jq -r '.repo_url' <<< "$entry")" answers="$(jq -r '.answers' <<< "$entry")"
   flags="$(jq -r '(.install_flags // []) | map(@sh) | join(" ")' <<< "$entry")"
-  script="set -e; d=\$(mktemp -d); trap 'rm -rf \"\$d\"' EXIT; git clone --quiet --branch $(printf '%q' "$ref") -- $(printf '%q' "$repo") \"\$d/repo\"; bash \"\$d/repo/deploy/install.sh\" --non-interactive --config $(printf '%q' "$answers") --ref $(printf '%q' "$ref") --apply $flags"
+  script="set -e; d=\$(mktemp -d); trap 'rm -rf \"\$d\"' EXIT; git clone --quiet --no-checkout -- $(printf '%q' "$repo") \"\$d/repo\"; git -C \"\$d/repo\" fetch --quiet origin -- $(printf '%q' "$ref"); git -C \"\$d/repo\" checkout --quiet --detach FETCH_HEAD; bash \"\$d/repo/deploy/install.sh\" --non-interactive --config $(printf '%q' "$answers") --ref $(printf '%q' "$ref") --apply $flags"
   ssh "${ssh_options[@]}" "$host" "$script"
 }
 
@@ -162,41 +167,52 @@ emit_rollout() { # JSON LINES on stdin of results -> table or json
   fi
 }
 
+# The overall exit code keeps the most urgent outcome: a rollback that failed (5), an unreachable host (4), a failed gate (1), an undecided one (3).
+worse() { # CURRENT NEW -> the code to keep
+  local order=(5 4 1 3 0) code
+  for code in "${order[@]}"; do if [[ "$1" == "$code" || "$2" == "$code" ]]; then printf '%s' "$code"; return; fi; done
+  printf '%s' "$2"
+}
+
+host_result() { # NAME STATE DETAIL [GATES-JSON]
+  jq -nc --arg name "$1" --arg state "$2" --arg detail "$3" --argjson gates "${4:-null}" '{name: $name, state: $state, detail: $detail} + (if $gates == null then {} else {gates: $gates} end)'
+}
+
 deploy() {
-  local fleet="$1" count entry name info baseline gates code worst=0 results=() stopped_at='' i state detail
+  local fleet="$1" count entry name info baseline gates code worst=0 results=() stopped_at='' i
   count="$(jq '.hosts | length' "$fleet")"
   for ((i = 0; i < count; i++)); do
     entry="$(jq -c ".hosts[$i]" "$fleet")"
     name="$(jq -r '.name' <<< "$entry")"
     selected "$name" || continue
-    if (( ! apply )); then
-      results+=("$(jq -nc --arg name "$name" --arg ref "$ref" '{name: $name, state: "planned", detail: ("deploy " + $ref + ", gates, rollback on a failed gate")}')")
-      continue
-    fi
-    if [[ -n "$stopped_at" ]]; then results+=("$(jq -nc --arg name "$name" '{name: $name, state: "skipped", detail: "the rollout stopped earlier"}')"); continue; fi
+    if (( ! apply )); then results+=("$(host_result "$name" planned "deploy $ref, gates, rollback on a failed gate")"); continue; fi
+    if [[ -n "$stopped_at" ]]; then results+=("$(host_result "$name" skipped 'the rollout stopped earlier')"); continue; fi
     set +e; info="$(remote_ops "$entry" baseline --minutes "$minutes" 2>/dev/null)"; code=$?; set -e
-    if [[ "$code" == 255 || -z "$info" ]]; then results+=("$(jq -nc --arg name "$name" '{name: $name, state: "unreachable", detail: "could not be reached"}')"); stopped_at="$name"; worst=4; continue; fi
-    baseline="$(jq -r '.baseline // 0' <<< "$info" 2>/dev/null || echo 0)"
+    if [[ "$code" == 255 || -z "$info" ]]; then results+=("$(host_result "$name" unreachable 'could not be reached')"); stopped_at="$name"; worst="$(worse "$worst" 4)"; continue; fi
+    # A baseline that could not be read is not a baseline of zero: nothing is installed without one.
+    baseline="$(jq -r '.baseline // empty' <<< "$info" 2>/dev/null || true)"
+    if [[ "$code" != 0 || ! "$baseline" =~ ^[0-9]+$ ]]; then
+      results+=("$(host_result "$name" undecided 'the throughput baseline could not be read; nothing was installed')"); stopped_at="$name"; worst="$(worse "$worst" 3)"; continue
+    fi
+    set +e; remote_ops "$entry" mark >/dev/null 2>&1; code=$?; set -e
+    if (( code != 0 )); then results+=("$(host_result "$name" undecided 'the running release could not be recorded; nothing was installed')"); stopped_at="$name"; worst="$(worse "$worst" 3)"; continue; fi
     set +e; remote_deploy "$entry" "$ref" >/dev/null 2>&1; code=$?; set -e
+    if (( code == 255 )); then results+=("$(host_result "$name" unreachable 'could not be reached')"); stopped_at="$name"; worst="$(worse "$worst" 4)"; continue; fi
     if (( code != 0 )); then
-      state=deploy_failed; detail='the installer failed (it restores the previous release itself)'; (( code != 255 )) || { state=unreachable; detail='could not be reached'; }
-      results+=("$(jq -nc --arg name "$name" --arg state "$state" --arg detail "$detail" '{name: $name, state: $state, detail: $detail}')")
-      stopped_at="$name"; (( worst == 5 )) || { [[ "$state" == unreachable ]] && worst=4 || worst=1; }; continue
+      results+=("$(host_result "$name" deploy_failed 'the release step failed: the installer restores the previous release itself, a custom deploy_command may not; look at the host')")
+      stopped_at="$name"; worst="$(worse "$worst" 1)"; continue
     fi
     (( settle == 0 )) || sleep "$settle"
     set +e; gates="$(remote_ops "$entry" gates --baseline "$baseline" --tolerance "$tolerance" --minutes "$minutes" 2>/dev/null)"; code=$?; set -e
     case "$code" in
-      0) results+=("$(jq -nc --arg name "$name" --argjson gates "${gates:-null}" '{name: $name, state: "deployed", detail: "all gates passed", gates: $gates}')") ;;
+      0) results+=("$(host_result "$name" deployed 'all gates passed' "${gates:-null}")") ;;
       1)
         stopped_at="$name"
         set +e; remote_ops "$entry" rollback >/dev/null 2>&1; code=$?; set -e
-        if (( code == 0 )); then
-          results+=("$(jq -nc --arg name "$name" --argjson gates "${gates:-null}" '{name: $name, state: "rolled_back", detail: "a gate failed; the previous release is back", gates: $gates}')"); worst=1
-        else
-          results+=("$(jq -nc --arg name "$name" --argjson gates "${gates:-null}" '{name: $name, state: "rollback_failed", detail: "a gate failed and the rollback failed: look at the host", gates: $gates}')"); worst=5
-        fi ;;
-      3) stopped_at="$name"; results+=("$(jq -nc --arg name "$name" --argjson gates "${gates:-null}" '{name: $name, state: "undecided", detail: "a gate could not be decided; nothing was rolled back", gates: $gates}')"); (( worst != 0 )) || worst=3 ;;
-      *) stopped_at="$name"; results+=("$(jq -nc --arg name "$name" '{name: $name, state: "unreachable", detail: "the gates could not be run"}')"); worst=4 ;;
+        if (( code == 0 )); then results+=("$(host_result "$name" rolled_back 'a gate failed; the previous release is back' "${gates:-null}")"); worst="$(worse "$worst" 1)"
+        else results+=("$(host_result "$name" rollback_failed 'a gate failed and the rollback failed: look at the host' "${gates:-null}")"); worst="$(worse "$worst" 5)"; fi ;;
+      3) stopped_at="$name"; results+=("$(host_result "$name" undecided 'a gate could not be decided; nothing was rolled back' "${gates:-null}")"); worst="$(worse "$worst" 3)" ;;
+      *) stopped_at="$name"; results+=("$(host_result "$name" unreachable 'the gates could not be run')"); worst="$(worse "$worst" 4)" ;;
     esac
   done
   (( ${#results[@]} )) || die_usage 'no host selected'
@@ -215,8 +231,8 @@ rollback() {
     if (( ! apply )); then results+=("$(jq -nc --arg name "$name" '{name: $name, state: "planned", detail: "return to the previous release"}')"); continue; fi
     set +e; out="$(remote_ops "$entry" rollback 2>/dev/null)"; code=$?; set -e
     if [[ "$code" == 0 ]]; then results+=("$(jq -nc --arg name "$name" --argjson out "$out" '{name: $name, state: "rolled_back", detail: ("back to " + $out.to)}')")
-    elif [[ "$code" == 255 ]]; then results+=("$(jq -nc --arg name "$name" '{name: $name, state: "unreachable", detail: "could not be reached"}')"); worst=4
-    else results+=("$(jq -nc --arg name "$name" '{name: $name, state: "rollback_failed", detail: "look at the host"}')"); worst=5; fi
+    elif [[ "$code" == 255 ]]; then results+=("$(jq -nc --arg name "$name" '{name: $name, state: "unreachable", detail: "could not be reached"}')"); worst="$(worse "$worst" 4)"
+    else results+=("$(jq -nc --arg name "$name" '{name: $name, state: "rollback_failed", detail: "look at the host"}')"); worst="$(worse "$worst" 5)"; fi
   done
   ref='' emit_rollout "${results[@]}"
   return "$worst"
@@ -267,7 +283,7 @@ main() {
     deploy)
       [[ -n "$fleet" ]] || die_usage '--fleet is required'
       [[ "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || die_usage '--ref is required (a branch, tag or commit; it cannot start with a dash)'
-      [[ "$tolerance" =~ ^[0-9]{1,3}$ && "$minutes" =~ ^[1-9][0-9]*$ && "$settle" =~ ^[0-9]+$ ]] || die_usage '--tolerance, --minutes and --settle must be numbers'
+      [[ "$tolerance" =~ ^(0|[1-9][0-9]?|100)$ && "$minutes" =~ ^[1-9][0-9]*$ && "$settle" =~ ^(0|[1-9][0-9]*)$ ]] || die_usage '--tolerance (0 to 100), --minutes and --settle must be decimal numbers without a leading zero'
       load_fleet "$fleet"; check_selection "$fleet"; load_deploy_entries "$fleet"; deploy "$fleet" ;;
     *) die_usage "unknown command: $command" ;;
   esac
