@@ -193,7 +193,7 @@ Running the wizard on a node that already has a `shared/.env`:
 
 ## Parity validation
 
-`deploy/install.sh --validate-only --target DIR --service-user USER --role primary|worker [--unit-prefix P] [--ui-host H --cc-host H --gatekeeper IP] [--probe] [--json]` compares this node with what the wizard builds and changes nothing. It prints a table `CHECK | EXPECTED | ACTUAL | STATUS` (`OK`, `DIFF`, `SKIP`, `UNKNOWN`) for:
+`deploy/install.sh --validate-only --target DIR --service-user USER --role primary|worker [--set UNIT_PREFIX=P] [--set UI_HOST=H] [--set CC_HOST=H] [--set GATEKEEPER_ADDRESS=IP] [--set PHP_BINARY=P] [--probe] [--json]` compares this node with what the wizard builds and changes nothing. It prints a table `CHECK | EXPECTED | ACTUAL | STATUS` (`OK`, `DIFF`, `SKIP`, `UNKNOWN`) for:
 
 | Group | Checks |
 |---|---|
@@ -210,5 +210,5 @@ Running the wizard on a node that already has a `shared/.env`:
 
 Exit codes: `0` every check matches, `1` at least one difference, `2` usage error, `3` a check could not be decided (the same value is `UNKNOWN`). `deploy/parity.sh` is the script behind it and can be run alone.
 
-`deploy/fleet.sh validate --fleet FILE [--host NAME]... [--probe] [--json]` does this for every host of a private fleet file over SSH. The fleet file is JSON, must not be readable by group or others, and lists `hosts[]` with `name`, `ssh` (`user@host`), `role`, `target`, `service_user` and optionally `unit_prefix`, `ui_host`, `cc_host`, `gatekeeper`. The parity script is streamed to the host, run from a temporary directory that is removed afterwards, and the report comes back as JSON. Exit codes: as above, plus `4` when a host could not be reached.
+`deploy/fleet.sh validate --fleet FILE [--host NAME]... [--probe] [--json]` does this for every host of a private fleet file over SSH. The fleet file is JSON, must not be readable by group or others, and lists `hosts[]` with `name`, `ssh` (`user@host`), `role`, `target`, `service_user` and optionally `unit_prefix`, `ui_host`, `cc_host`, `gatekeeper`, `php_binary`, `embedder_bind`, `embedder_port` (the values the wizard rendered the units from; the manifest defaults apply when absent). A host entry that parity would refuse is a usage error (exit 2), not an unreachable host. The parity script is streamed to the host, run from a temporary directory that is removed afterwards, and the report comes back as JSON. Exit codes: as above, plus `4` when a host could not be reached.
 

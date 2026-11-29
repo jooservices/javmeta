@@ -21,6 +21,9 @@ load_fleet() {
     || die_usage 'fleet file needs hosts[] with name, ssh, role (primary|worker), target and service_user'
   jq -e '[.hosts[].name] | length == (unique | length)' "$file" >/dev/null || die_usage 'host names must be unique'
   jq -e 'all(.hosts[]; (.ssh | test("^[A-Za-z0-9_.@-]+$")) and (.name | test("^[A-Za-z0-9_.-]+$")))' "$file" >/dev/null || die_usage 'host names and ssh targets may only contain letters, digits, . _ @ -'
+  # The same constraints deploy/parity.sh applies, so a bad entry is a usage error here and not an unreachable host.
+  jq -e 'all(.hosts[]; (.target | test("^/[a-zA-Z0-9_./-]+$") and . != "/") and (.service_user | test("^[a-z_][a-z0-9_-]*$") and . != "root") and ((.unit_prefix // "x") | test("^[a-zA-Z0-9_-]+$")) and ((.php_binary // "/x") | test("^/[a-zA-Z0-9_./+-]+$")) and ((.embedder_port // 1 | tostring) | test("^[0-9]{1,5}$")))' "$file" >/dev/null \
+    || die_usage 'a host entry has an invalid target, service_user, unit_prefix, php_binary or embedder_port'
 }
 
 # Aligns tab separated rows into columns.
@@ -30,7 +33,7 @@ align() {
 
 # The parity script travels to the host as a stream and runs from a private temporary directory that is removed after.
 remote_parity() {
-  local entry="$1" host target user role prefix ui cc gate
+  local entry="$1" host target user role prefix ui cc gate php bind port
   host="$(jq -r '.ssh' <<< "$entry")" target="$(jq -r '.target' <<< "$entry")" user="$(jq -r '.service_user' <<< "$entry")" role="$(jq -r '.role' <<< "$entry")"
   prefix="$(jq -r '.unit_prefix // empty' <<< "$entry")" ui="$(jq -r '.ui_host // empty' <<< "$entry")" cc="$(jq -r '.cc_host // empty' <<< "$entry")" gate="$(jq -r '.gatekeeper // empty' <<< "$entry")"
   local -a args=(--target "$target" --service-user "$user" --role "$role")
@@ -38,6 +41,10 @@ remote_parity() {
   [[ -z "$ui" ]] || args+=(--ui-host "$ui")
   [[ -z "$cc" ]] || args+=(--cc-host "$cc")
   [[ -z "$gate" ]] || args+=(--gatekeeper "$gate")
+  php="$(jq -r '.php_binary // empty' <<< "$entry")" bind="$(jq -r '.embedder_bind // empty' <<< "$entry")" port="$(jq -r '.embedder_port // empty' <<< "$entry")"
+  [[ -z "$php" ]] || args+=(--php-binary "$php")
+  [[ -z "$bind" ]] || args+=(--embedder-bind "$bind")
+  [[ -z "$port" ]] || args+=(--embedder-port "$port")
   (( ! probe )) || args+=(--probe)
   args+=(--json)
   local quoted
@@ -98,9 +105,10 @@ main() {
   shift
   json=0 probe=0 only=()
   while (( $# )); do
+    case "$1" in --fleet|--host) (( $# >= 2 )) || die_usage "$1 needs a value" ;; esac
     case "$1" in
-      --fleet) fleet="${2:?}"; shift 2 ;;
-      --host) only+=("${2:?}"); shift 2 ;;
+      --fleet) fleet="$2"; shift 2 ;;
+      --host) only+=("$2"); shift 2 ;;
       --probe) probe=1; shift ;;
       --json) json=1; shift ;;
       --help|-h) usage; exit 0 ;;

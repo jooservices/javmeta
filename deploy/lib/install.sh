@@ -453,18 +453,25 @@ make_handoff_flags() {
 parity_report() {
   local key value
   local -A given=()
-  for key in TARGET_DIR SERVICE_USER NODE_ROLE UNIT_PREFIX UI_HOST CC_HOST GATEKEEPER_ADDRESS; do
+  for key in TARGET_DIR SERVICE_USER NODE_ROLE UNIT_PREFIX UI_HOST CC_HOST GATEKEEPER_ADDRESS PHP_BINARY EMBEDDER_BIND EMBEDDER_PORT; do
+    # A flag wins, then a key of the private config, then the environment.
     if [[ -v "flags[$key]" ]]; then value="${flags[$key]}"
-    elif [[ -n "$config" ]]; then value="$(jq -r --arg k "$key" '.[$k] // empty' "$config")"
+    elif [[ -n "$config" ]] && jq -e --arg k "$key" 'has($k)' "$config" >/dev/null; then value="$(jq -r --arg k "$key" '.[$k]' "$config")"
     else value="${!key:-}"; fi
     given[$key]="$value"
   done
-  [[ -n "${given[TARGET_DIR]}" && -n "${given[SERVICE_USER]}" ]] || die 'Parity needs --target and --service-user (or TARGET_DIR and SERVICE_USER in the private config).'
+  if [[ -z "${given[TARGET_DIR]}" || -z "${given[SERVICE_USER]}" ]]; then
+    log 'Parity needs --target and --service-user (or TARGET_DIR and SERVICE_USER in the private config).'
+    exit 2
+  fi
   local -a args=(--target "${given[TARGET_DIR]}" --service-user "${given[SERVICE_USER]}" --role "${given[NODE_ROLE]:-primary}")
   [[ -z "${given[UNIT_PREFIX]}" ]] || args+=(--unit-prefix "${given[UNIT_PREFIX]}")
   [[ -z "${given[UI_HOST]}" ]] || args+=(--ui-host "${given[UI_HOST]}")
   [[ -z "${given[CC_HOST]}" ]] || args+=(--cc-host "${given[CC_HOST]}")
   [[ -z "${given[GATEKEEPER_ADDRESS]}" ]] || args+=(--gatekeeper "${given[GATEKEEPER_ADDRESS]}")
+  [[ -z "${given[PHP_BINARY]}" ]] || args+=(--php-binary "${given[PHP_BINARY]}")
+  [[ -z "${given[EMBEDDER_BIND]}" ]] || args+=(--embedder-bind "${given[EMBEDDER_BIND]}")
+  [[ -z "${given[EMBEDDER_PORT]}" ]] || args+=(--embedder-port "${given[EMBEDDER_PORT]}")
   (( ! probe )) || args+=(--probe)
   (( ! json )) || args+=(--json)
   bash "$root/deploy/parity.sh" "${args[@]}"

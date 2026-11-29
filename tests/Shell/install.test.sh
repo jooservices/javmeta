@@ -233,5 +233,10 @@ report="$(bash "$script" --validate-only --json --target "$fixture/no-such-node"
 set -e
 [[ "$parity_code" == 1 ]] && jq -e '.rows | length > 10' <<< "$report" >/dev/null || fail '--validate-only --json is not valid json'
 if bash "$script" --validate-only --role worker > "$fixture/log" 2>&1; then fail '--validate-only accepted a missing target'; fi
+[[ "$(bash "$script" --validate-only --role worker >/dev/null 2>&1; echo $?)" == 2 ]] || fail 'missing parity arguments must exit 2'
 grep -q 'needs --target and --service-user' "$fixture/log" || fail 'missing parity diagnostic'
+# The target may come from the environment while the private config names only the service user.
+printf '{"SERVICE_USER":"fixture-user"}' > "$fixture/partial.json"; chmod 600 "$fixture/partial.json"
+set +e; report="$(TARGET_DIR="$fixture/no-such-node" bash "$script" --validate-only --config "$fixture/partial.json" --role worker 2>&1)"; parity_code=$?; set -e
+[[ "$parity_code" == 1 ]] && grep -q 'dir.target' <<< "$report" || fail 'the environment target was replaced by an absent config key'
 echo 'OK (43 install wizard scenarios)'

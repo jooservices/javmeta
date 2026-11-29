@@ -76,7 +76,17 @@ run validate --fleet "$fixture/fleet.json"
 [[ "$code" == 2 ]] || fail 'an unsafe host entry must exit 2'
 run validate
 [[ "$code" == 2 ]] || fail 'a missing --fleet must exit 2'
+printf '{"hosts": [{"name":"a","ssh":"deploy@a","role":"primary","target":"relative","service_user":"u"}]}' > "$fixture/fleet.json"
+run validate --fleet "$fixture/fleet.json"
+[[ "$code" == 2 ]] || fail 'a relative target must be a usage error and not an unreachable host'
+printf '{"hosts": [{"name":"a","ssh":"deploy@a","role":"primary","target":"/t","service_user":"root"}]}' > "$fixture/fleet.json"
+run validate --fleet "$fixture/fleet.json"
+[[ "$code" == 2 ]] || fail 'root as the service user must be a usage error'
+for option in --fleet --host; do
+  run validate "$option"
+  [[ "$code" == 2 ]] || fail "$option without a value must exit 2 (got $code)"
+done
 run unknown --fleet "$fixture/fleet.json"
 [[ "$code" == 2 ]] || fail 'an unknown command must exit 2'
 ! grep -q 'never-printed-secret' <<< "$output" || fail 'a secret was printed'
-echo 'OK (9 fleet scenarios)'
+echo 'OK (13 fleet scenarios)'

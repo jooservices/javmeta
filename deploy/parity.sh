@@ -9,25 +9,33 @@ manifest="$root/deploy/manifest.json"
 source "$root/deploy/lib/node-template.sh"
 
 usage() {
-  printf 'Usage: %s --target DIR --service-user USER [--service-group G] --role primary|worker [--unit-prefix P] [--ui-host H] [--cc-host H] [--gatekeeper IP] [--probe] [--json]\n' "${0##*/}" >&2
+  printf 'Usage: %s --target DIR --service-user USER [--service-group G] --role primary|worker [--unit-prefix P] [--ui-host H] [--cc-host H] [--gatekeeper IP] [--php-binary P] [--embedder-bind A] [--embedder-port N] [--probe] [--json]\n' "${0##*/}" >&2
 }
 die_usage() { printf 'parity: %s\n' "$1" >&2; usage; exit 2; }
 default_of() { jq -r --arg key "$1" '[.options[] | select(.key == $key) | .default][0] // ""' "$manifest"; }
 
 TARGET_DIR='' SERVICE_USER='' SERVICE_GROUP='' NODE_ROLE=primary json=0 probe=0
 UNIT_PREFIX="$(default_of UNIT_PREFIX)" UI_HOST='' CC_HOST='' GATEKEEPER_ADDRESS="$(default_of GATEKEEPER_ADDRESS)"
-PHP_BINARY="$(default_of PHP_BINARY)" EMBEDDER_BIND="$(default_of EMBEDDER_BIND)" EMBEDDER_PORT="$(default_of EMBEDDER_PORT)"
-FPM_UNIT="$(default_of FPM_UNIT)" NGINX_UNIT="$(default_of NGINX_UNIT)" EXPORTER_UNIT="$(default_of EXPORTER_UNIT)"
+# The values the units are rendered from: a flag or an inherited variable first, the manifest default only when none was given.
+PHP_BINARY="${PHP_BINARY:-$(default_of PHP_BINARY)}" EMBEDDER_BIND="${EMBEDDER_BIND:-$(default_of EMBEDDER_BIND)}" EMBEDDER_PORT="${EMBEDDER_PORT:-$(default_of EMBEDDER_PORT)}"
+FPM_UNIT="${FPM_UNIT:-$(default_of FPM_UNIT)}" NGINX_UNIT="${NGINX_UNIT:-$(default_of NGINX_UNIT)}" EXPORTER_UNIT="${EXPORTER_UNIT:-$(default_of EXPORTER_UNIT)}"
 while (( $# )); do
   case "$1" in
-    --target) TARGET_DIR="${2:?}"; shift 2 ;;
-    --service-user) SERVICE_USER="${2:?}"; shift 2 ;;
-    --service-group) SERVICE_GROUP="${2:?}"; shift 2 ;;
-    --role) NODE_ROLE="${2:?}"; shift 2 ;;
-    --unit-prefix) UNIT_PREFIX="${2:?}"; shift 2 ;;
-    --ui-host) UI_HOST="${2:?}"; shift 2 ;;
-    --cc-host) CC_HOST="${2:?}"; shift 2 ;;
-    --gatekeeper) GATEKEEPER_ADDRESS="${2:?}"; shift 2 ;;
+    --target|--service-user|--service-group|--role|--unit-prefix|--ui-host|--cc-host|--gatekeeper|--php-binary|--embedder-bind|--embedder-port)
+      (( $# >= 2 )) || die_usage "$1 needs a value" ;;
+  esac
+  case "$1" in
+    --target) TARGET_DIR="$2"; shift 2 ;;
+    --service-user) SERVICE_USER="$2"; shift 2 ;;
+    --service-group) SERVICE_GROUP="$2"; shift 2 ;;
+    --role) NODE_ROLE="$2"; shift 2 ;;
+    --unit-prefix) UNIT_PREFIX="$2"; shift 2 ;;
+    --ui-host) UI_HOST="$2"; shift 2 ;;
+    --cc-host) CC_HOST="$2"; shift 2 ;;
+    --gatekeeper) GATEKEEPER_ADDRESS="$2"; shift 2 ;;
+    --php-binary) PHP_BINARY="$2"; shift 2 ;;
+    --embedder-bind) EMBEDDER_BIND="$2"; shift 2 ;;
+    --embedder-port) EMBEDDER_PORT="$2"; shift 2 ;;
     --probe) probe=1; shift ;;
     --json) json=1; shift ;;
     --help|-h) usage; exit 0 ;;
@@ -118,7 +126,9 @@ check_pools() {
   if [[ "$NODE_ROLE" == primary ]]; then
     compare_rendered 'pool.php-fpm' "$root/deploy/production/node/xcrawler-fpm.conf" "$fpm_dir/$UNIT_PREFIX.conf"
     compare_rendered 'site.nginx' "$root/deploy/production/node/xcrawler.nginx.conf" "$nginx_dir/$UNIT_PREFIX"
-    if [[ -L "$nginx_enabled/$UNIT_PREFIX" ]]; then add_row 'site.nginx-enabled' 'symlink' 'symlink'; else add_row 'site.nginx-enabled' 'symlink' 'missing'; fi
+    if [[ -L "$nginx_enabled/$UNIT_PREFIX" && "$(readlink -f "$nginx_enabled/$UNIT_PREFIX")" == "$(readlink -f "$nginx_dir/$UNIT_PREFIX")" ]]; then add_row 'site.nginx-enabled' 'link to the site' 'link to the site'
+    elif [[ -L "$nginx_enabled/$UNIT_PREFIX" ]]; then add_row 'site.nginx-enabled' 'link to the site' 'links elsewhere'
+    else add_row 'site.nginx-enabled' 'link to the site' 'missing'; fi
   else
     add_row 'pool.php-fpm' 'not installed on a worker' "$([[ -e "$fpm_dir/$UNIT_PREFIX.conf" ]] && echo present || echo 'not installed on a worker')"
   fi
@@ -147,7 +157,12 @@ env_value() { # the value of KEY in the node env, without quotes; empty when abs
   local line key="$1"
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ "${line%%=*}" == "$key" ]] || continue
-    line="${line#*=}"; line="${line#[\"\']}"; line="${line%[\"\']}"
+    line="${line#*=}"
+    if [[ "$line" == \"*\" ]]; then
+      # The wizard writes double quoted values with \\, \" and \$ escaped; undo exactly that, as data.
+      line="${line:1:${#line}-2}"
+      line="${line//\\\$/\$}"; line="${line//\\\"/\"}"; line="${line//\\\\/\\}"
+    elif [[ "$line" == \'*\' ]]; then line="${line:1:${#line}-2}"; fi
     printf '%s' "$line"; return 0
   done <<< "$env_content"
   return 1
