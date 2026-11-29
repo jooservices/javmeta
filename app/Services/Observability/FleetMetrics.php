@@ -6,9 +6,10 @@ namespace App\Services\Observability;
 
 use App\Models\CrawlQueue;
 use App\Observability\MetricStreams;
+use App\Repositories\ObservabilityServiceRepository;
+use Illuminate\Database\Query\Builder;
 use Carbon\CarbonImmutable;
 use Composer\InstalledVersions;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -19,6 +20,13 @@ use Illuminate\Support\Facades\Schema;
  */
 final class FleetMetrics
 {
+    public function __construct(private readonly ?ObservabilityServiceRepository $repository = null) {}
+
+    private function tables(string $table): Builder
+    {
+        return ($this->repository ?? app(ObservabilityServiceRepository::class))->tableQuery($table);
+    }
+
     /** @return list<Point> */
     public function fetch(): array
     {
@@ -26,7 +34,7 @@ final class FleetMetrics
             return [];
         }
 
-        $rows = DB::table('crawl_fetch_attempts')
+        $rows = $this->tables('crawl_fetch_attempts')
             ->where('created_at', '>=', now()->subMinute())
             ->where('outcome', '!=', 'skipped')
             ->get(['source_slug', 'method', 'duration_ms', 'http_status', 'error_code']);
@@ -77,7 +85,7 @@ final class FleetMetrics
     public function queue(): array
     {
         $points = [];
-        $rows = DB::table('crawl_queue')
+        $rows = $this->tables('crawl_queue')
             ->selectRaw("COALESCE(claimed_lane, 'unclaimed') AS lane, kind, status, COUNT(*) AS total")
             ->groupBy('lane', 'kind', 'status')
             ->get();
@@ -91,15 +99,15 @@ final class FleetMetrics
 
         $since = now()->subMinute();
         foreach ([
-            'crawl_queue_done_1m' => DB::table('crawl_queue')->where('status', CrawlQueue::STATUS_DONE)->where('updated_at', '>=', $since),
-            'crawl_queue_failed_1m' => DB::table('crawl_queue')->where('last_failed_at', '>=', $since),
+            'crawl_queue_done_1m' => $this->tables('crawl_queue')->where('status', CrawlQueue::STATUS_DONE)->where('updated_at', '>=', $since),
+            'crawl_queue_failed_1m' => $this->tables('crawl_queue')->where('last_failed_at', '>=', $since),
         ] as $metric => $query) {
             foreach ($query->selectRaw('kind, COUNT(*) AS total')->groupBy('kind')->get() as $row) {
                 $points[] = ['name' => MetricStreams::NAMES[$metric], 'value' => (int) $row->total, 'labels' => ['kind' => (string) $row->kind]];
             }
         }
 
-        $due = DB::table('crawl_queue')
+        $due = $this->tables('crawl_queue')
             ->whereIn('status', [CrawlQueue::STATUS_PENDING, CrawlQueue::STATUS_RETRY_PENDING])
             ->where('next_attempt_at', '<=', now())
             ->selectRaw('kind, MIN(next_attempt_at) AS oldest')
@@ -125,7 +133,7 @@ final class FleetMetrics
     public function workers(): array
     {
         $points = [];
-        $rows = DB::table('crawl_queue')
+        $rows = $this->tables('crawl_queue')
             ->where('status', CrawlQueue::STATUS_CLAIMED)
             ->whereNotNull('started_at')
             ->selectRaw("COALESCE(claimed_lane, 'unknown') AS lane, kind, COUNT(*) AS total")
@@ -146,7 +154,7 @@ final class FleetMetrics
     public function politeness(): array
     {
         $points = [];
-        $rows = DB::table('crawl_events')
+        $rows = $this->tables('crawl_events')
             ->where('created_at', '>=', now()->subMinute())
             ->whereIn('kind', ['rate_limited', 'blocked', 'challenge', 'proxy_exhausted'])
             ->selectRaw('source_slug, kind, COUNT(*) AS total')
@@ -179,7 +187,7 @@ final class FleetMetrics
     public function quality(): array
     {
         $points = [];
-        $rows = DB::table('performer_identity_events')
+        $rows = $this->tables('performer_identity_events')
             ->where('created_at', '>=', now()->subDay())
             ->selectRaw('event_type, COUNT(*) AS total')
             ->groupBy('event_type')
@@ -193,7 +201,7 @@ final class FleetMetrics
         }
         $points[] = [
             'name' => MetricStreams::NAMES['performer_identity_reviews_open'],
-            'value' => DB::table('performer_identity_reviews')->where('status', 'open')->count(),
+            'value' => $this->tables('performer_identity_reviews')->where('status', 'open')->count(),
         ];
 
         return $points;
