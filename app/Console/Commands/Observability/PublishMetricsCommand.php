@@ -15,6 +15,7 @@ use App\Models\Performer;
 use App\Models\ReviewFlag;
 use App\Models\Source;
 use App\Observability\OpenObserveClient;
+use App\Enums\CrawlErrorCode;
 use App\Observability\MetricStreams;
 use App\Observability\NotificationMetrics;
 use App\Observability\NormalizationRejectionMetrics;
@@ -104,6 +105,7 @@ final class PublishMetricsCommand extends Command
             $this->crawlDispatchMetrics($dispatchHeartbeat),
             $this->crawlEventMetrics(),
             $this->fetchMethodMetrics($fetchMethodPlan),
+            $this->clientAbortMetrics(),
             $this->fetchEgressMetrics(),
             $this->nodeEgressMetrics($egressProbe),
             $this->browserEgressMetrics($egressProbe),
@@ -497,6 +499,36 @@ final class PublishMetricsCommand extends Command
                     'labels' => ['source' => (string) $source->slug, 'method' => $method],
                 ];
             }
+        }
+
+        return $points;
+    }
+
+    /**
+     * Browser calls the worker abandoned in the last minute, per source: each one may still be running in the browser
+     * service, so a rising figure is the first sign of a leak.
+     *
+     * @return list<array{name: string, value: float|int, labels?: array<string, string>}>
+     */
+    private function clientAbortMetrics(): array
+    {
+        if (! Schema::hasTable('crawl_fetch_attempts')) {
+            return [];
+        }
+
+        $points = [];
+        $rows = app(ObservabilityServiceRepository::class)->tableQuery('crawl_fetch_attempts')
+            ->where('created_at', '>=', now()->subMinute())
+            ->where('error_code', CrawlErrorCode::ClientAbort->value)
+            ->selectRaw('source_slug, COUNT(*) AS aborts')
+            ->groupBy('source_slug')
+            ->get();
+        foreach ($rows as $row) {
+            $points[] = [
+                'name' => MetricStreams::NAMES['fetch_client_abort'],
+                'value' => (int) $row->aborts,
+                'labels' => ['source' => (string) $row->source_slug],
+            ];
         }
 
         return $points;

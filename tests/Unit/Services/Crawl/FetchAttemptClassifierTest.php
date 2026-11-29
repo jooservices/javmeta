@@ -25,6 +25,7 @@ final class FetchAttemptClassifierTest extends TestCase
             'ssrf policy' => ['ssrf_blocked', 403, CrawlFailureClass::OwnFault],
             'no answer at all' => ['fetch_error', null, CrawlFailureClass::OwnFault],
             'transport error with a status' => ['fetch_error', 200, CrawlFailureClass::OwnFault],
+            'abandoned browser call' => ['client_abort', null, CrawlFailureClass::OwnFault],
             'time-out without a status' => ['timeout', null, CrawlFailureClass::OwnFault],
             'time-out reported with a gateway status' => ['timeout', 504, CrawlFailureClass::OwnFault],
             'network error without a status' => ['network', null, CrawlFailureClass::OwnFault],

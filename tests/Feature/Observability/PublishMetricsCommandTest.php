@@ -478,6 +478,52 @@ final class PublishMetricsCommandTest extends TestCase
         });
     }
 
+    public function test_command_publishes_abandoned_browser_calls_per_source(): void
+    {
+        Source::factory()->create(['slug' => 'javbus', 'enabled' => true]);
+        $row = static fn(string $code, string $hash): array => [
+            'created_at' => now()->subSeconds(5),
+            'source_slug' => 'javbus',
+            'crawl_queue_id' => null,
+            'url_hash' => str_repeat($hash, 64),
+            'method' => 'browser',
+            'started_at' => now()->subSeconds(100),
+            'duration_ms' => 95_000,
+            'http_status' => null,
+            'cf_mitigated' => null,
+            'outcome' => 'error',
+            'error_code' => $code,
+            'error' => null,
+        ];
+        DB::table('crawl_fetch_attempts')->insert([$row('client_abort', 'a'), $row('client_abort', 'b'), $row('timeout', 'c')]);
+        config()->set([
+            'openobserve.enabled' => true,
+            'openobserve.url' => 'http://openobserve.test',
+            'openobserve.org' => 'default',
+            'openobserve.email' => 'root@javmeta.local',
+            'openobserve.password' => 'secret',
+            'openobserve.timeout' => 1,
+        ]);
+        Http::fake(['openobserve.test/*' => Http::response(['code' => 200], 200)]);
+
+        $this->artisan('obs:publish-metrics')->assertSuccessful();
+
+        Http::assertSent(static function ($request): bool {
+            if (! str_contains($request->url(), '/v1/metrics')) {
+                return false;
+            }
+            foreach ($request->data()['resourceMetrics'][0]['scopeMetrics'][0]['metrics'] ?? [] as $metric) {
+                if (($metric['name'] ?? null) === 'javmeta_fetch_client_abort') {
+                    $point = $metric['gauge']['dataPoints'][0] ?? [];
+
+                    return (float) ($point['asDouble'] ?? -1) === 2.0;
+                }
+            }
+
+            return false;
+        });
+    }
+
     public function test_command_publishes_applied_horizon_worker_counts_by_queue_and_node(): void
     {
         config()->set([

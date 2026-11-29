@@ -9,6 +9,9 @@ use InvalidArgumentException;
 /** Queue/browser timeout ordering rules shared by SettingsService writes. */
 final class TimeoutRelationshipValidator
 {
+    /** A caller must outlast the service it waits on by at least this long, or it abandons calls that are still running. */
+    public const BROWSER_MARGIN_MS = 10_000;
+
     /**
      * @param callable(string): mixed $candidate
      */
@@ -33,10 +36,10 @@ final class TimeoutRelationshipValidator
         $gatewayWait = (int) $candidate('browser.gateway_wait_timeout_ms');
         $playwright = (int) $candidate('browser.playwright_request_timeout_ms');
         $flareSolverr = (int) $candidate('browser.flaresolverr_max_timeout_ms');
-        if ($gatewayWait <= max($playwright, $flareSolverr)) {
+        if ($gatewayWait < max($playwright, $flareSolverr) + self::BROWSER_MARGIN_MS) {
             throw new InvalidArgumentException(__('settings.validation.browser_gateway_wait'));
         }
-        if ($gatewayClient <= $gatewayWait) {
+        if ($gatewayClient < $gatewayWait + self::BROWSER_MARGIN_MS) {
             throw new InvalidArgumentException(__('settings.validation.browser_gateway_client'));
         }
     }

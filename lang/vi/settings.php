@@ -1132,7 +1132,7 @@ return [
         'queue_worker_timeout' => 'queue.worker_timeout phải dài hơn timeouts.fetch_service_seconds.',
         'worker_stop_grace' => 'worker.stop_grace_seconds phải ít nhất bằng queue.worker_timeout.',
         'queue_retry_after' => 'queue.retry_after_seconds phải dài hơn queue.worker_timeout.',
-        'browser_gateway_wait' => 'browser.gateway_wait_timeout_ms phải dài hơn thời gian chờ của Playwright và FlareSolverr.',
-        'browser_gateway_client' => 'browser.gateway_client_timeout_ms phải dài hơn browser.gateway_wait_timeout_ms.',
+        'browser_gateway_wait' => 'browser.gateway_wait_timeout_ms phải dài hơn thời gian chờ của Playwright và FlareSolverr ít nhất 10000 ms.',
+        'browser_gateway_client' => 'browser.gateway_client_timeout_ms phải dài hơn browser.gateway_wait_timeout_ms ít nhất 10000 ms.',
     ],
 ];

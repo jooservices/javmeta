@@ -1132,7 +1132,7 @@ return [
         'queue_worker_timeout' => 'queue.worker_timeout must exceed timeouts.fetch_service_seconds.',
         'worker_stop_grace' => 'worker.stop_grace_seconds must be at least queue.worker_timeout.',
         'queue_retry_after' => 'queue.retry_after_seconds must exceed queue.worker_timeout.',
-        'browser_gateway_wait' => 'browser.gateway_wait_timeout_ms must exceed the Playwright and FlareSolverr service timeouts.',
-        'browser_gateway_client' => 'browser.gateway_client_timeout_ms must exceed browser.gateway_wait_timeout_ms.',
+        'browser_gateway_wait' => 'browser.gateway_wait_timeout_ms must exceed the Playwright and FlareSolverr service timeouts by at least 10000 ms.',
+        'browser_gateway_client' => 'browser.gateway_client_timeout_ms must exceed browser.gateway_wait_timeout_ms by at least 10000 ms.',
     ],
 ];

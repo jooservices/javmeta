@@ -17,6 +17,8 @@ enum CrawlErrorCode: string
     case Gone = 'gone';
     case RateLimited = 'rate_limited';
     case Timeout = 'timeout';
+    /** The worker gave up on a browser call that the service had not finished: the call is abandoned, not failed. */
+    case ClientAbort = 'client_abort';
     case Network = 'network';
     case AuthRequired = 'auth_required';
     case SsrfBlocked = 'ssrf_blocked';
@@ -40,7 +42,7 @@ enum CrawlErrorCode: string
         return match (true) {
             $this->isExpectedOutcome() => CrawlFailureClass::ExpectedOutcome,
             in_array($this, [self::Blocked, self::Challenge], true) => CrawlFailureClass::RealBlocker,
-            in_array($this, [self::Network, self::Timeout, self::SsrfBlocked, self::WorkerFailed, self::WorkerLost], true) => CrawlFailureClass::OwnFault,
+            in_array($this, [self::Network, self::Timeout, self::ClientAbort, self::SsrfBlocked, self::WorkerFailed, self::WorkerLost], true) => CrawlFailureClass::OwnFault,
             default => CrawlFailureClass::Defect,
         };
     }

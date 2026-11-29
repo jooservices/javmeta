@@ -35,4 +35,13 @@ final class CrawlFetchAttemptServiceRepository extends EloquentRepository implem
             DB::table('crawl_fetch_attempts')->insert($rows);
         }
     }
+
+    /** Whether a fetch of this queue row has already returned and recorded attempts since the given time. */
+    public function hasAttemptSince(int $crawlQueueId, \DateTimeInterface $since): bool
+    {
+        return DB::table('crawl_fetch_attempts')
+            ->where('crawl_queue_id', $crawlQueueId)
+            ->where('created_at', '>=', $since)
+            ->exists();
+    }
 }

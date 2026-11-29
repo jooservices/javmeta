@@ -347,6 +347,72 @@ final class CrawlQueueServiceTest extends TestCase
         }
     }
 
+    public function test_a_worker_timeout_on_a_browser_row_records_a_client_abort_attempt(): void
+    {
+        Carbon::setTestNow('2026-10-16 10:00:00');
+
+        try {
+            $row = CrawlQueue::factory()->create([
+                'status' => CrawlQueue::STATUS_CLAIMED,
+                'attempts' => 1,
+                'max_attempts' => 3,
+                'started_at' => now()->subSeconds(180),
+            ]);
+            $row->forceFill(['claimed_lane' => 'browser'])->save();
+
+            (new FetchDetailJob($row->id))->failed(new TimeoutExceededException('Worker timed out.'));
+
+            $attempt = DB::table('crawl_fetch_attempts')->where('crawl_queue_id', $row->id)->first();
+            $this->assertNotNull($attempt);
+            $this->assertSame('client_abort', $attempt->error_code);
+            $this->assertSame('error', $attempt->outcome);
+            $this->assertSame('browser', $attempt->lane);
+            $this->assertSame(180_000, (int) $attempt->duration_ms);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_a_worker_timeout_after_the_browser_call_returned_records_no_client_abort(): void
+    {
+        $row = CrawlQueue::factory()->create([
+            'status' => CrawlQueue::STATUS_CLAIMED,
+            'attempts' => 1,
+            'max_attempts' => 3,
+            'started_at' => now()->subSeconds(60),
+        ]);
+        $row->forceFill(['claimed_lane' => 'browser'])->save();
+        DB::table('crawl_fetch_attempts')->insert([
+            'created_at' => now()->subSeconds(10),
+            'source_slug' => $row->source_slug,
+            'crawl_queue_id' => $row->id,
+            'url_hash' => str_repeat('a', 64),
+            'method' => 'playwright',
+            'started_at' => now()->subSeconds(50),
+            'duration_ms' => 40_000,
+            'outcome' => 'ok',
+        ]);
+
+        (new FetchDetailJob($row->id))->failed(new TimeoutExceededException('Worker timed out.'));
+
+        $this->assertSame(0, DB::table('crawl_fetch_attempts')->where('crawl_queue_id', $row->id)->where('error_code', 'client_abort')->count());
+    }
+
+    public function test_a_worker_timeout_on_a_direct_row_records_no_client_abort_attempt(): void
+    {
+        $row = CrawlQueue::factory()->create([
+            'status' => CrawlQueue::STATUS_CLAIMED,
+            'attempts' => 1,
+            'max_attempts' => 3,
+            'started_at' => now(),
+        ]);
+        $row->forceFill(['claimed_lane' => 'direct'])->save();
+
+        (new FetchDetailJob($row->id))->failed(new TimeoutExceededException('Worker timed out.'));
+
+        $this->assertSame(0, DB::table('crawl_fetch_attempts')->where('crawl_queue_id', $row->id)->count());
+    }
+
     public function test_failed_handler_records_worker_exception_after_attempts_are_exhausted(): void
     {
         $row = CrawlQueue::factory()->create([
