@@ -46,6 +46,7 @@ final class ScheduleTest extends TestCase
         $expectedFrequencies = [
             'ai:warm' => '*/15 * * * *',
             'alerts:evaluate' => '* * * * *',
+            'crawler:browser-housekeeping' => '*/5 * * * *',
             'crawler:feed-pool' => '* * * * *',
             'crawler:prune-fetch-attempts' => '0 0 * * *',
             'crawler:reclaim' => '* * * * *',

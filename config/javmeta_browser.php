@@ -12,6 +12,11 @@ return [
     'flaresolverr_max_timeout_ms' => 60_000,
     'gateway_wait_timeout_ms' => 110_000,
     'gateway_client_timeout_ms' => 120_000,
+    'housekeeping_enabled' => true,
+    'session_max_age_minutes' => 10,
+    'alert_sessions_open' => 20,
+    'alert_playwright_queued' => 50,
+    'alert_playwright_rss_mb' => 1500,
     'config_api_client_ms' => 5_000,
     'config_poll_interval_seconds' => 30,
 ];

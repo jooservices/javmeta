@@ -21,6 +21,7 @@ use App\Observability\NotificationMetrics;
 use App\Observability\NormalizationRejectionMetrics;
 use App\Observability\ResponseCacheMetrics;
 use App\Services\Alerts\AlertMetrics;
+use App\Services\Browser\BrowserHousekeeping;
 use App\Services\Archive\MongoArchiveWriteHealth;
 use App\Services\Crawl\CrawlerxFetchMethodPlan;
 use App\Services\Crawl\CrawlLaneService;
@@ -106,6 +107,7 @@ final class PublishMetricsCommand extends Command
             $this->crawlEventMetrics(),
             $this->fetchMethodMetrics($fetchMethodPlan),
             $this->clientAbortMetrics(),
+            $this->browserHousekeepingMetrics(),
             $this->fetchEgressMetrics(),
             $this->nodeEgressMetrics($egressProbe),
             $this->browserEgressMetrics($egressProbe),
@@ -498,6 +500,34 @@ final class PublishMetricsCommand extends Command
                     'value' => $preferred,
                     'labels' => ['source' => (string) $source->slug, 'method' => $method],
                 ];
+            }
+        }
+
+        return $points;
+    }
+
+    /**
+     * The figures of the last crawler:browser-housekeeping run; a figure the run could not read is left out.
+     *
+     * @return list<array{name: string, value: float|int}>
+     */
+    private function browserHousekeepingMetrics(): array
+    {
+        $snapshot = app(BrowserHousekeeping::class)->snapshot();
+        if ($snapshot === null) {
+            return [];
+        }
+
+        $points = [];
+        foreach ([
+            'sessions_open' => 'browser_sessions_open',
+            'sessions_destroyed' => 'browser_sessions_destroyed',
+            'playwright_queued' => 'playwright_queued',
+            'playwright_active' => 'playwright_active',
+            'playwright_rss_mb' => 'playwright_rss_mb',
+        ] as $field => $metric) {
+            if ($snapshot[$field] !== null) {
+                $points[] = ['name' => MetricStreams::NAMES[$metric], 'value' => $snapshot[$field]];
             }
         }
 

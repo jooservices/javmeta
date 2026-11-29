@@ -524,6 +524,46 @@ final class PublishMetricsCommandTest extends TestCase
         });
     }
 
+    public function test_command_publishes_the_last_browser_housekeeping_figures(): void
+    {
+        Cache::setDefaultDriver('array');
+        Cache::put('browser_housekeeping.snapshot', [
+            'at' => now()->timestamp,
+            'sessions_open' => 3,
+            'sessions_destroyed' => 2,
+            'playwright_queued' => 4,
+            'playwright_active' => null,
+            'playwright_rss_mb' => 250.5,
+        ], 600);
+        config()->set([
+            'openobserve.enabled' => true,
+            'openobserve.url' => 'http://openobserve.test',
+            'openobserve.org' => 'default',
+            'openobserve.email' => 'root@javmeta.local',
+            'openobserve.password' => 'secret',
+            'openobserve.timeout' => 1,
+        ]);
+        Http::fake(['openobserve.test/*' => Http::response(['code' => 200], 200)]);
+
+        $this->artisan('obs:publish-metrics')->assertSuccessful();
+
+        Http::assertSent(static function ($request): bool {
+            if (! str_contains($request->url(), '/v1/metrics')) {
+                return false;
+            }
+            $values = [];
+            foreach ($request->data()['resourceMetrics'][0]['scopeMetrics'][0]['metrics'] ?? [] as $metric) {
+                $values[$metric['name'] ?? ''] = (float) ($metric['gauge']['dataPoints'][0]['asDouble'] ?? -1);
+            }
+
+            return ($values['javmeta_browser_sessions_open'] ?? null) === 3.0
+                && ($values['javmeta_browser_sessions_destroyed'] ?? null) === 2.0
+                && ($values['javmeta_playwright_queued'] ?? null) === 4.0
+                && ($values['javmeta_playwright_rss_mb'] ?? null) === 250.5
+                && ! array_key_exists('javmeta_playwright_active', $values);
+        });
+    }
+
     public function test_command_publishes_applied_horizon_worker_counts_by_queue_and_node(): void
     {
         config()->set([

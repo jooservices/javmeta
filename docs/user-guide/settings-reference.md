@@ -264,6 +264,36 @@ Browser gateway và watchdog đọc lại cấu hình qua API theo chu kỳ này
 
 Số nguyên; từ 10 đến 300. Mã mục: `browser.config_poll_interval_seconds`.
 
+### Bật dọn dẹp dịch vụ trình duyệt
+
+Cứ 5 phút huỷ phiên FlareSolverr mở quá lâu và đọc trạng thái Playwright.
+
+Bật/tắt. Mã mục: `crawl.browser_housekeeping_enabled`.
+
+### Tuổi tối đa của phiên FlareSolverr (phút)
+
+Phiên FlareSolverr được thấy lâu hơn mức này sẽ bị huỷ. Tuổi tính từ lần chạy đầu tiên thấy phiên đó.
+
+Số nguyên; từ 1 đến 1440. Mã mục: `browser.session_max_age_minutes`.
+
+### Ngưỡng cảnh báo số phiên FlareSolverr đang mở
+
+Ghi sự kiện khi số phiên đang mở vượt mức này. 0 là tắt.
+
+Số nguyên; từ 0 đến 100000. Mã mục: `browser.alert_sessions_open`.
+
+### Ngưỡng cảnh báo hàng đợi Playwright
+
+Ghi sự kiện khi số yêu cầu đang chờ ở Playwright vượt mức này. 0 là tắt.
+
+Số nguyên; từ 0 đến 100000. Mã mục: `browser.alert_playwright_queued`.
+
+### Ngưỡng cảnh báo bộ nhớ Playwright (MB)
+
+Ghi sự kiện khi bộ nhớ RSS của Playwright vượt mức này. 0 là tắt.
+
+Số nguyên; từ 0 đến 1000000. Mã mục: `browser.alert_playwright_rss_mb`.
+
 ### Việc dùng trình duyệt cùng lúc (tổng)
 
 Giới hạn chung các job dùng FlareSolverr hoặc Playwright để tránh quá tải dịch vụ.
