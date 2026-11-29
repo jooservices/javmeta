@@ -33,6 +33,7 @@ final class MetricStreams
         'crawl_dispatch_stale' => self::PREFIX . 'crawl_dispatch_stale',
         'crawl_events_5m' => self::PREFIX . 'crawl_events_5m',
         'fetch_method_attempts' => self::PREFIX . 'fetch_method_attempts',
+        'fetch_client_abort' => self::PREFIX . 'fetch_client_abort',
         'fetch_method_preference' => self::PREFIX . 'fetch_method_preference',
         'fetch_attempts_by_egress' => self::PREFIX . 'fetch_attempts_by_egress',
         'block_ratio_by_egress' => self::PREFIX . 'block_ratio_by_egress',

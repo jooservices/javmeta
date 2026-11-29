@@ -45,6 +45,7 @@ environment.
 | `javmeta_feed_claim_rows_examined_1m` | — | Rows found by claim selection or a source-gate check in the previous minute (up to one per `claimNext` call); it does not estimate database engine scans. |
 | `javmeta_crawl_events_5m` | `kind` | Crawl events created in the previous five minutes. |
 | `javmeta_fetch_method_attempts` | `source`, `method`, `outcome` | Fetch method attempts completed and recorded in the previous minute. |
+| `javmeta_fetch_client_abort` | `source` | Browser calls the worker abandoned (error code `client_abort`) in the previous minute. A rising figure means calls may still be running in the browser service. |
 | `javmeta_fetch_method_preference` | `source`, `method` | Current browser-method preference by source (`1` preferred, `0` otherwise); a source is preferred when any observed host has an active FlareSolverr preference. |
 | `javmeta_playwright_slot_busy_ratio` | — | Estimated Playwright-family slot occupancy over the previous minute, capped at 1.0. |
 | `javmeta_flaresolverr_slot_busy_ratio` | — | Estimated FlareSolverr slot occupancy over the previous minute, capped at 1.0. |

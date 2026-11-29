@@ -13,6 +13,7 @@ use App\Observability\Sentry\CrawlFailureReporter;
 use App\Observability\ObservabilityEmitter;
 use App\Models\Source;
 use App\Services\Crawl\CrawlQueueService;
+use App\Services\Crawl\FetchAttemptRecorder;
 use App\Services\Crawl\SourceActivityRecorder;
 use App\Services\Crawl\SourceThrottle;
 use App\Services\Crawl\TitleFailureTracker;
@@ -118,6 +119,9 @@ trait HandlesCrawlQueueRow
 
         $timedOut = $exception instanceof TimeoutExceededException;
         $errorCode = $timedOut ? CrawlErrorCode::Timeout : CrawlErrorCode::WorkerFailed;
+        if ($timedOut && $row->getAttribute('claimed_lane') === 'browser') {
+            app(FetchAttemptRecorder::class)->recordClientAbort($row);
+        }
         $this->markFailed(
             $row,
             $errorCode,
