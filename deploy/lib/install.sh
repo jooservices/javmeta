@@ -37,7 +37,8 @@ load_answers() {
   fi
 }
 collect_answers() {
-  local row key value required secret label missing=() service enabled
+  local row key value required secret label missing=() service enabled line
+  local -A adopted=()
   while IFS='|' read -r key value; do
     allowed[$key]=1
     if [[ -v "$key" ]]; then answers[$key]="${!key}"; else answers[$key]="$value"; fi
@@ -65,7 +66,11 @@ collect_answers() {
   answers[MONGO_AUTH_SOURCE]="${answers[MONGO_AUTH_SOURCE]//@MONGO_DATABASE@/${answers[MONGO_DATABASE]}}"
   # Existing env wins over defaults; changes to explicit answers need consent.
   if [[ -n "${answers[TARGET_DIR]}" && -f "${answers[TARGET_DIR]}/shared/.env" ]]; then
-    while IFS='=' read -r key value; do
+    # Split each line at its first '=' only: IFS='=' read drops a trailing '=' (base64 padding of APP_KEY).
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      [[ "$line" == *=* ]] || continue
+      key="${line%%=*}"
+      value="${line#*=}"
       [[ -v "allowed[$key]" && "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || continue
       # Release identity comes from the exact fetched commit during apply_release.
       [[ "$key" != SENTRY_RELEASE ]] || continue
@@ -76,6 +81,7 @@ collect_answers() {
         value="${value//\\\"/\"}"
         value="${value//\\\\/\\}"
       elif [[ "$value" == \'*\' ]]; then value="${value:1:${#value}-2}"; fi
+      adopted[$key]="$value"
       # URI is derived later from the individually confirmed Mongo credentials.
       if [[ "$key" == MONGO_URI && -n "${answers[MONGO_PASSWORD]}" ]]; then continue; fi
       # An empty APP_KEY requests generation only on first install, never rotation.
@@ -93,6 +99,14 @@ collect_answers() {
         fi
       fi
     done < "${answers[TARGET_DIR]}/shared/.env"
+    # An optional service the node already runs stays enabled unless the operator decided otherwise;
+    # otherwise its settings (Sentry, tokens, embedder, Ollama, Telegram) would be dropped from the env.
+    while IFS='|' read -r key service; do
+      [[ -n "${adopted[$key]:-}" ]] || continue
+      enabled="SERVICE_${service^^}_ENABLED"
+      if [[ -v "flags[$enabled]" || -v "$enabled" ]] || { [[ -n "$config" ]] && jq -e --arg k "$enabled" 'has($k)' "$config" >/dev/null; }; then continue; fi
+      answers[$enabled]=1
+    done < <(jq -r '.services[] | select(.optional) | . as $s | .fields[] | [.key, $s.id] | join("|")' "$manifest")
   fi
   while IFS='|' read -r key label secret required service; do
     answers[$key]="${answers[$key]//@TARGET_DIR@/${answers[TARGET_DIR]}}"
@@ -250,6 +264,25 @@ refresh_systemd_units() {
     else
       sudo --preserve-env=NODE_ROLE,TARGET_DIR,SERVICE_USER,UNIT_PREFIX,GATEKEEPER_ADDRESS,UI_HOST,CC_HOST,PHP_BINARY,EMBEDDER_BIND,EMBEDDER_PORT "${command[@]}"
     fi
+  )
+}
+check_service_privileges() {
+  (( ! no_systemd )) || return 0
+  local unit action missing=()
+  # Fail before anything is changed: a missing grant otherwise stops the deploy halfway and rolls it back.
+  for unit in ${answers[RESTART_UNITS]} ${answers[START_UNITS]}; do
+    for action in restart enable is-active; do
+      sudo -n -l /usr/bin/systemctl "$action" "$unit" >/dev/null 2>&1 || missing+=("systemctl $action $unit")
+    done
+  done
+  sudo -n -l bash "$root/deploy/production/node/refresh-units.sh" >/dev/null 2>&1 || missing+=("bash $root/deploy/production/node/refresh-units.sh")
+  (( ${#missing[@]} == 0 )) || die "${answers[SERVICE_USER]} may not run ${#missing[@]} privileged command(s), for example: ${missing[0]}. Re-run as an operator with sudo and without --skip-os-install on a first install so the sudoers is written, or use --no-systemd --no-start and refresh the units by hand."
+}
+install_service_sudoers() {
+  local key
+  (
+    for key in NODE_ROLE SERVICE_USER UNIT_PREFIX EXPORTER_UNIT NGINX_UNIT FPM_UNIT; do export "$key=${answers[$key]}"; done
+    step 'Install service-user sudoers' sudo --preserve-env=NODE_ROLE,SERVICE_USER,UNIT_PREFIX,EXPORTER_UNIT,NGINX_UNIT,FPM_UNIT bash "$root/deploy/production/node/install-sudoers.sh"
   )
 }
 rollback() {
@@ -477,6 +510,11 @@ install_main() {
     step 'Refresh OS trust' sudo update-ca-certificates
   fi
   answers[INSTALL_CA]=0
+  # A node whose OS packages are not installed here (hand-built, or --skip-os-install) still needs the service
+  # account's sudoers: that file was written only by the package installer, so the apply failed halfway.
+  if (( ! ${answers[INSTALL_NODE]:-0} )) && [[ "$(id -un 2>/dev/null || id -u)" != "${answers[SERVICE_USER]}" ]] && (( ! no_systemd )); then
+    install_service_sudoers
+  fi
   if [[ "$(id -un 2>/dev/null || id -u)" != "${answers[SERVICE_USER]}" && "$(id -u)" != "${answers[SERVICE_USER]}" ]]; then
     local preserved='' handoff=()
     make_handoff_flags
@@ -491,6 +529,7 @@ install_main() {
     return
   fi
   (( EUID != 0 )) || die 'Composer and application steps must run as an unprivileged service user.'
+  check_service_privileges
   build_mongo_uri
   validate_services
   (( ! validate_only )) || return 0

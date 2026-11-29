@@ -181,3 +181,13 @@ configuration. `--no-systemd --apply` requires `--no-start`, so simulated unit
 status cannot count as readiness. Started deployments verify active units,
 Horizon supervisors and (only when explicitly started) scheduler heartbeat,
 without requiring crawl data or backup history from a fresh installation.
+
+## Adopting a hand-built node
+
+Running the wizard on a node that already has a `shared/.env`:
+
+- The existing env is read line by line at the first `=`, so a value that ends in `=` (the base64 padding of `APP_KEY`) is kept exactly.
+- An optional service whose settings are already in the env (Sentry, Telegram, the legacy tokens, Ollama, the embedder) stays enabled, so its settings are kept or imported into the database. An answers file or `SERVICE_<NAME>_ENABLED=0` that names the service decides otherwise.
+- With `--skip-os-install` (or `INSTALL_NODE=0`) the service account's sudoers is still written, by `node/install-sudoers.sh`, in the operator's privileged phase before the hand-off. The file allows only complete `systemctl` commands on this node's own units.
+- Before anything is changed the service account's privileges are checked (`sudo -n -l`). When a grant is missing the wizard stops with the first command it may not run. The unit refresh (`refresh-units.sh`) is still run through `sudo` by the service account; until its grant is decided (see `docs/03-operations/bug-hunt/ops.md`, BH-ops-010) a hand-built node deploys with `--no-systemd --no-start --apply` and the units are refreshed by the operator.
+

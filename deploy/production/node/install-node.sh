@@ -55,19 +55,7 @@ render_node_template "$root/deploy/production/node/xcrawler-fpm.conf" "$(node_va
 render_node_template "$root/deploy/production/node/xcrawler.nginx.conf" "$(node_value nginx_available)/$UNIT_PREFIX"
 ln -sfn "$(node_value nginx_available)/$UNIT_PREFIX" "$(node_value nginx_enabled)/$UNIT_PREFIX"
 fi
-# Only these complete command vectors can be invoked by the service account.
-sudoers="$(node_value sudoers_dir)/$UNIT_PREFIX-units"
-# Restrict privilege to individual manifest-selected units; scheduler remains opt-in.
-: > "$sudoers"
-units=("$UNIT_PREFIX-horizon" "$UNIT_PREFIX-horizon-reconcile.timer" "$UNIT_PREFIX-node-sample.timer" "$UNIT_PREFIX-embedder" "$EXPORTER_UNIT")
-if [[ "$NODE_ROLE" == primary ]]; then units+=("$FPM_UNIT" "$NGINX_UNIT" "$UNIT_PREFIX-scheduler"); fi
-for unit in "${units[@]}"; do
-  for action in stop start restart enable is-active; do
-    printf '%s ALL=(root) NOPASSWD: /usr/bin/systemctl %s %s\n' "$SERVICE_USER" "$action" "$unit" >> "$sudoers"
-  done
-done
-chmod 440 "$sudoers"
-visudo -cf "$sudoers"
+bash "$root/deploy/production/node/install-sudoers.sh"
 if [[ "$NODE_ROLE" == primary ]]; then nginx -t; fi
 unit_changes="$(sync_node_units "$root/deploy/production/node" "$(node_value unit_dir)" "$NODE_ROLE" "$UNIT_PREFIX" apply 0)"
 printf '%s\n' "$unit_changes"

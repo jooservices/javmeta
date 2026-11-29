@@ -36,6 +36,7 @@ if [[ "${0##*/}" == php && "$*" == *readiness.php* && "$*" == *' 1' && "${FAIL_S
 if [[ "${0##*/}" == php && "$*" == *migrate* && "${FAIL_STEP:-}" == migrate ]]; then exit 1; fi
 if [[ "${0##*/}" == php && "$*" == *staging:readiness* && "${FAIL_STEP:-}" == readiness ]]; then exit 1; fi
 if [[ "${0##*/}" == sudo && "${FAIL_STEP:-}" == restart && "$*" == *restart* ]]; then exit 1; fi
+if [[ "${0##*/}" == sudo && "${FAIL_STEP:-}" == privileges && "$*" == *' -l '* ]]; then exit 1; fi
 if [[ "${0##*/}" == curl && "${FAIL_STEP:-}" == readiness ]]; then exit 1; fi
 if [[ "${0##*/}" == node && "${FAIL_STEP:-}" == ui ]]; then exit 1; fi
 if [[ "${0##*/}" == php && "${FAIL_STEP:-}" == import && "$*" == *settings:import-env* ]]; then exit 1; fi
@@ -104,7 +105,7 @@ bash "$script" --non-interactive --config "$fixture/answers.json" --skip-os-inst
 grep -q 'artisan health:startup --role=web' "$CALLS" || fail 'primary startup health omitted web role'
 grep -q 'artisan health:startup --role=worker' "$CALLS" || fail 'primary startup health omitted worker role'
 startup_line="$(grep -n 'health:startup --role=web' "$CALLS" | head -1 | cut -d: -f1)"
-refresh_line="$(grep -n 'refresh-units.sh' "$CALLS" | head -1 | cut -d: -f1)"
+refresh_line="$(grep -n 'refresh-units.sh' "$CALLS" | grep -v ' -n -l ' | head -1 | cut -d: -f1)"
 stop_line="$(grep -n '/usr/bin/systemctl stop' "$CALLS" | head -1 | cut -d: -f1)"
 [[ -n "$refresh_line" && -n "$stop_line" ]] || fail 'deploy omitted systemd unit refresh or quiesce'
 (( startup_line < refresh_line && refresh_line < stop_line )) || fail 'unit refresh must follow staged health and precede unit stops'
@@ -172,4 +173,54 @@ if grep -q 'systemctl stop' "$CALLS"; then fail 'worker units stopped before boo
 [[ "$(readlink "$fixture/node/current")" == "$current_before_worker_check" ]] || fail 'worker bootstrap gate switched current release'
 if bash "$script" --non-interactive --config "$fixture/answers.json" --role worker --target "$fixture/fresh-worker" > "$fixture/log" 2>&1; then fail 'new worker accepted without primary APP_KEY'; fi
 grep -q 'copy the primary shared env/key' "$fixture/log" || fail 'missing worker key diagnostic'
-echo 'OK (34 install wizard scenarios)'
+# A hand-built node: adopt its env without losing the APP_KEY padding or the settings of the services it already runs.
+adopt="$fixture/adopt"
+mkdir -p "$adopt/shared"
+cat > "$adopt/shared/.env" <<ENV
+APP_KEY=base64:aGFuZC1idWlsdC1rZXktMzItYnl0ZXMtcGFkZGluZw=
+JAVMETA_SENTRY_DSN=https://public@sentry.invalid/1
+JAVMETA_OWNER_ADMIN_TOKEN=hand-built-token
+OLLAMA_URL=http://ollama.invalid:11434
+TELEGRAM_BOT_TOKEN="123:hand-built"
+TELEGRAM_CHAT_ID=-100123
+EXTRA_UNMANAGED=kept=
+ENV
+chmod 600 "$adopt/shared/.env"
+: > "$CALLS"
+# The answers file of such a node knows nothing about the optional services it already runs.
+jq 'del(.JAVMETA_SENTRY_DSN, .SENTRY_ENVIRONMENT, .JAVMETA_OWNER_ADMIN_TOKEN, .JAVMETA_MCP_API_KEY, .OLLAMA_URL, .TELEGRAM_API_BASE, .TELEGRAM_BOT_TOKEN, .TELEGRAM_CHAT_ID, .EMBEDDER_URL)' "$fixture/answers.json" > "$fixture/adopt.json"
+chmod 600 "$fixture/adopt.json"
+bash "$script" --non-interactive --config "$fixture/adopt.json" --target "$adopt" --skip-os-install --no-systemd --no-start --apply > "$fixture/log" 2>&1 || { cat "$fixture/log" >&2; fail 'hand-built node was not adopted'; }
+grep -q '^APP_KEY="base64:aGFuZC1idWlsdC1rZXktMzItYnl0ZXMtcGFkZGluZw="$' "$adopt/shared/.env" || fail 'APP_KEY padding lost on adoption'
+grep -q '^JAVMETA_SENTRY_DSN="https://public@sentry.invalid/1"$' "$adopt/shared/.env" || fail 'Sentry setting dropped on adoption'
+for setting in ui_security.owner_admin_token ai.ollama_url; do
+  grep -q "$setting" "$CALLS" || grep -q 'settings:import-env' "$CALLS" || fail "database-bound $setting not imported on adoption"
+done
+grep -q '^TELEGRAM_BOT_TOKEN="123:hand-built"$' "$adopt/shared/.env" || fail 'Telegram setting dropped on adoption'
+grep -q '^EXTRA_UNMANAGED=kept=$' "$adopt/shared/.env" || fail 'unmanaged key changed on adoption'
+! grep -q 'hand-built-token\|123:hand-built' "$fixture/log" || fail 'adopted secret leaked into the log'
+# An operator who disables a service explicitly keeps it disabled even when the node already has its settings.
+rm -rf "$adopt"; mkdir -p "$adopt/shared"
+printf 'JAVMETA_SENTRY_DSN=https://public@sentry.invalid/1\n' > "$adopt/shared/.env"; chmod 600 "$adopt/shared/.env"
+jq '.SERVICE_SENTRY_ENABLED="0"' "$fixture/adopt.json" > "$fixture/disable.json"; chmod 600 "$fixture/disable.json"
+bash "$script" --non-interactive --config "$fixture/disable.json" --target "$adopt" --skip-os-install --no-systemd --no-start --apply > "$fixture/log" 2>&1 || fail 'adoption with an explicit disable failed'
+! grep -q '^JAVMETA_SENTRY_DSN=' "$adopt/shared/.env" || fail 'explicitly disabled Sentry was re-enabled'
+# The operator is not the service account and the OS packages are not installed here: the sudoers still gets written.
+: > "$CALLS"
+jq '.SERVICE_USER="svc-other"' "$fixture/answers.json" > "$fixture/other.json"; chmod 600 "$fixture/other.json"
+bash "$script" --non-interactive --config "$fixture/other.json" --target "$fixture/other-node" --skip-os-install --apply > "$fixture/log" 2>&1 || { cat "$fixture/log" >&2; fail 'operator-run apply failed'; }
+grep -q 'install-sudoers.sh' "$CALLS" || fail 'sudoers not installed for a node whose OS install was skipped'
+sudoers_line="$(grep -n 'install-sudoers.sh' "$CALLS" | head -1 | cut -d: -f1)"
+handoff_line="$(grep -n 'sudo.* -u svc-other' "$CALLS" | head -1 | cut -d: -f1)"
+[[ -n "$handoff_line" ]] && (( sudoers_line < handoff_line )) || fail 'sudoers must be installed before the hand-off to the service account'
+: > "$CALLS"
+bash "$script" --non-interactive --config "$fixture/other.json" --target "$fixture/other-node" --skip-os-install --no-systemd --no-start --apply > "$fixture/log" 2>&1 || fail 'no-systemd apply failed'
+! grep -q 'install-sudoers.sh' "$CALLS" || fail 'sudoers touched although systemd is not managed'
+# A service account without its sudo grants is refused before any change, with the commands it may not run.
+: > "$CALLS"
+current_before_privileges="$(readlink "$fixture/node/current")"
+if FAIL_STEP=privileges bash "$script" --non-interactive --config "$fixture/answers.json" --skip-os-install --apply > "$fixture/log" 2>&1; then fail 'apply accepted a service account without sudo grants'; fi
+grep -q 'may not run' "$fixture/log" || fail 'missing privilege diagnostic'
+! grep -q 'systemctl stop' "$CALLS" || fail 'units were stopped although the grants are missing'
+[[ "$(readlink "$fixture/node/current")" == "$current_before_privileges" ]] || fail 'release changed although the grants are missing'
+echo 'OK (40 install wizard scenarios)'
