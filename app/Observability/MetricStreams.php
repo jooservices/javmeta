@@ -36,7 +36,7 @@ final class MetricStreams
         'fetch_duration_ms' => self::PREFIX . 'fetch_duration_ms',
         'fetch_failures_1m' => self::PREFIX . 'fetch_failures_1m',
         'crawl_queue_by_lane_kind' => self::PREFIX . 'crawl_queue_by_lane_kind',
-        'crawl_queue_done_1m' => self::PREFIX . 'crawl_queue_done_1m',
+        'crawl_queue_fetched_1m' => self::PREFIX . 'crawl_queue_fetched_1m',
         'crawl_queue_failed_1m' => self::PREFIX . 'crawl_queue_failed_1m',
         'crawl_queue_oldest_due_age_seconds' => self::PREFIX . 'crawl_queue_oldest_due_age_seconds',
         'crawl_running_by_lane_kind' => self::PREFIX . 'crawl_running_by_lane_kind',

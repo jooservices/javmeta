@@ -103,7 +103,7 @@ final class FleetMetrics
             ->selectRaw('kind, COUNT(DISTINCT crawl_queue_id) AS total')->groupBy('kind')->get();
         $failed = $this->tables('crawl_queue')->where('last_failed_at', '>=', $since)
             ->selectRaw('kind, COUNT(*) AS total')->groupBy('kind')->get();
-        foreach (['crawl_queue_done_1m' => $done, 'crawl_queue_failed_1m' => $failed] as $metric => $rows) {
+        foreach (['crawl_queue_fetched_1m' => $done, 'crawl_queue_failed_1m' => $failed] as $metric => $rows) {
             foreach ($rows as $row) {
                 if ($row->kind !== null) {
                     $points[] = ['name' => MetricStreams::NAMES[$metric], 'value' => (int) $row->total, 'labels' => ['kind' => (string) $row->kind]];

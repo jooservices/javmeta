@@ -48,7 +48,8 @@ environment.
 | `javmeta_fetch_duration_ms` | `source`, `method`, `quantile` (`p50`, `p95`) | Duration of the fetch attempts recorded in the previous minute, skipped attempts excluded. |
 | `javmeta_fetch_failures_1m` | `source`, `class` (`blocked`, `http_403`, `challenge`, `ssrf`) | Failed attempts of the previous minute by failure class. |
 | `javmeta_crawl_queue_by_lane_kind` | `lane`, `kind`, `status` | Queue rows by claimed lane (`unclaimed` before a claim), kind and status. |
-| `javmeta_crawl_queue_done_1m` / `javmeta_crawl_queue_failed_1m` | `kind` | Rows whose fetch succeeded (a finished row keeps no completion time) or that failed in the previous minute. |
+| `javmeta_crawl_queue_fetched_1m` | `kind` | Rows whose fetch succeeded in the previous minute (a finished row keeps no completion time, so this is fetches, not rows marked done). |
+| `javmeta_crawl_queue_failed_1m` | `kind` | Rows that failed in the previous minute. |
 | `javmeta_crawl_queue_oldest_due_age_seconds` | `kind` | Age of the oldest due pending or retry row. |
 | `javmeta_crawl_running_by_lane_kind` | `lane`, `kind` | Rows being worked on now; read against `javmeta_horizon_workers` (capacity per queue and node) for utilization. |
 | `javmeta_source_throttle_events_1m` | `source`, `kind` (`rate_limited`, `blocked`, `challenge`, `proxy_exhausted`) | Politeness events of the previous minute. |

@@ -136,9 +136,9 @@
           }
         },
         {
-          "id": "queue-done",
+          "id": "queue-fetched",
           "type": "bar",
-          "title": "Done in the last minute",
+          "title": "Fetched in the last minute",
           "description": "Rows whose fetch succeeded.",
           "config": {
             "show_legends": true,
@@ -150,11 +150,11 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT kind AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_crawl_queue_done_1m\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT kind AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_crawl_queue_fetched_1m\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
-                "stream": "javmeta_crawl_queue_done_1m",
+                "stream": "javmeta_crawl_queue_fetched_1m",
                 "stream_type": "metrics",
                 "x": [
                   {
