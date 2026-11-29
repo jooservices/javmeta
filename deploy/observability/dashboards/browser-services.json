@@ -372,7 +372,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT source AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_fetch_client_abort\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT source AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT source, value, ROW_NUMBER() OVER (PARTITION BY source ORDER BY _timestamp DESC) AS rn FROM \"javmeta_fetch_client_abort\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {

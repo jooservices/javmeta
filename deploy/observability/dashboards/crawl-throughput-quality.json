@@ -32,7 +32,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT source_slug AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_crawl_run_pages_fetched_1h\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT source_slug AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT source_slug, value, ROW_NUMBER() OVER (PARTITION BY source_slug ORDER BY _timestamp DESC) AS rn FROM \"javmeta_crawl_run_pages_fetched_1h\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -100,7 +100,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT source_slug AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_crawl_run_movies_new_1h\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT source_slug AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT source_slug, value, ROW_NUMBER() OVER (PARTITION BY source_slug ORDER BY _timestamp DESC) AS rn FROM \"javmeta_crawl_run_movies_new_1h\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -168,7 +168,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT source_slug AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_crawl_run_failures_1h\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT source_slug AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT source_slug, value, ROW_NUMBER() OVER (PARTITION BY source_slug ORDER BY _timestamp DESC) AS rn FROM \"javmeta_crawl_run_failures_1h\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -236,7 +236,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT source AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_stats_source_success_ratio\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT source AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT source, value, ROW_NUMBER() OVER (PARTITION BY source ORDER BY _timestamp DESC) AS rn FROM \"javmeta_stats_source_success_ratio\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -304,7 +304,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT method AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_fetch_duration_ms\" WHERE quantile = 'p95' GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT CONCAT(source, '/', method) AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT source, method, quantile, value, ROW_NUMBER() OVER (PARTITION BY source, method, quantile ORDER BY _timestamp DESC) AS rn FROM \"javmeta_fetch_duration_ms\" WHERE quantile = 'p95') AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -312,9 +312,9 @@
                 "stream_type": "metrics",
                 "x": [
                   {
-                    "label": "method",
+                    "label": "source_method",
                     "alias": "x_axis_1",
-                    "column": "method",
+                    "column": "source_method",
                     "color": null,
                     "isDerived": false,
                     "havingConditions": []
@@ -372,7 +372,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT method AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_fetch_duration_ms\" WHERE quantile = 'p50' GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT CONCAT(source, '/', method) AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT source, method, quantile, value, ROW_NUMBER() OVER (PARTITION BY source, method, quantile ORDER BY _timestamp DESC) AS rn FROM \"javmeta_fetch_duration_ms\" WHERE quantile = 'p50') AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -380,9 +380,9 @@
                 "stream_type": "metrics",
                 "x": [
                   {
-                    "label": "method",
+                    "label": "source_method",
                     "alias": "x_axis_1",
-                    "column": "method",
+                    "column": "source_method",
                     "color": null,
                     "isDerived": false,
                     "havingConditions": []
@@ -440,7 +440,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT class AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_fetch_failures_1m\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT class AS \"x_axis_1\", SUM(value) AS \"y_axis_1\" FROM (SELECT source, class, value, ROW_NUMBER() OVER (PARTITION BY source, class ORDER BY _timestamp DESC) AS rn FROM \"javmeta_fetch_failures_1m\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -508,7 +508,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT method AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_fetch_method_attempts\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT CONCAT(method, '/', outcome) AS \"x_axis_1\", SUM(value) AS \"y_axis_1\" FROM (SELECT source, method, outcome, value, ROW_NUMBER() OVER (PARTITION BY source, method, outcome ORDER BY _timestamp DESC) AS rn FROM \"javmeta_fetch_method_attempts\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -516,9 +516,9 @@
                 "stream_type": "metrics",
                 "x": [
                   {
-                    "label": "method",
+                    "label": "method_outcome",
                     "alias": "x_axis_1",
-                    "column": "method",
+                    "column": "method_outcome",
                     "color": null,
                     "isDerived": false,
                     "havingConditions": []

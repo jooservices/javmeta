@@ -82,7 +82,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT source_slug AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_source_last_success_age_seconds\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT source_slug AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT source_slug, value, ROW_NUMBER() OVER (PARTITION BY source_slug ORDER BY _timestamp DESC) AS rn FROM \"javmeta_source_last_success_age_seconds\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -150,7 +150,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT status AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_crawl_queue_depth\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT status AS \"x_axis_1\", SUM(value) AS \"y_axis_1\" FROM (SELECT status, value, ROW_NUMBER() OVER (PARTITION BY status ORDER BY _timestamp DESC) AS rn FROM \"javmeta_crawl_queue_depth\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -218,7 +218,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT dependency AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_dep_up\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT dependency AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT dependency, value, ROW_NUMBER() OVER (PARTITION BY dependency ORDER BY _timestamp DESC) AS rn FROM \"javmeta_dep_up\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -286,7 +286,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT node AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_node_cpu_percent\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT node AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT node, value, ROW_NUMBER() OVER (PARTITION BY node ORDER BY _timestamp DESC) AS rn FROM \"javmeta_node_cpu_percent\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -354,7 +354,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT node AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_node_disk_used_percent\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT node AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT node, value, ROW_NUMBER() OVER (PARTITION BY node ORDER BY _timestamp DESC) AS rn FROM \"javmeta_node_disk_used_percent\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {

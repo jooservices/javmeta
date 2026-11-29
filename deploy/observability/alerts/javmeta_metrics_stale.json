@@ -1,13 +1,13 @@
 {
   "name": "javmeta_metrics_stale",
-  "description": "No queue metric arrived in 10 minutes: the publisher or the pipeline is down.",
+  "description": "No metrics heartbeat arrived in 10 minutes: the publisher or the pipeline is down.",
   "enabled": true,
   "is_real_time": false,
   "stream_type": "metrics",
-  "stream_name": "javmeta_crawl_queue_depth",
+  "stream_name": "javmeta_metrics_heartbeat",
   "query_condition": {
     "type": "sql",
-    "sql": "SELECT points FROM (SELECT count(*) AS points FROM \"javmeta_crawl_queue_depth\") AS window_points WHERE points = 0"
+    "sql": "SELECT points FROM (SELECT count(*) AS points FROM \"javmeta_metrics_heartbeat\") AS window_points WHERE points = 0"
   },
   "trigger_condition": {
     "frequency_type": "minutes",

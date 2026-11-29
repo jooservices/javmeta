@@ -32,7 +32,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT event_type AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_performer_identity_events_1d\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT event_type AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT event_type, value, ROW_NUMBER() OVER (PARTITION BY event_type ORDER BY _timestamp DESC) AS rn FROM \"javmeta_performer_identity_events_1d\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -168,7 +168,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT field AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_observation_conflict_rate\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT field AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT field, value, ROW_NUMBER() OVER (PARTITION BY field ORDER BY _timestamp DESC) AS rn FROM \"javmeta_observation_conflict_rate\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {

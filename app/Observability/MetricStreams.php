@@ -49,6 +49,7 @@ final class MetricStreams
         'playwright_queued' => self::PREFIX . 'playwright_queued',
         'playwright_active' => self::PREFIX . 'playwright_active',
         'playwright_rss_mb' => self::PREFIX . 'playwright_rss_mb',
+        'metrics_heartbeat' => self::PREFIX . 'metrics_heartbeat',
         'fetch_client_abort' => self::PREFIX . 'fetch_client_abort',
         'fetch_method_preference' => self::PREFIX . 'fetch_method_preference',
         'fetch_attempts_by_egress' => self::PREFIX . 'fetch_attempts_by_egress',

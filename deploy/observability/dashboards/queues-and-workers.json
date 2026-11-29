@@ -32,7 +32,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT lane, kind, status, MAX(value) AS rows FROM \"javmeta_crawl_queue_by_lane_kind\" GROUP BY lane, kind, status ORDER BY rows DESC",
+              "query": "SELECT lane, kind, status, value AS rows FROM (SELECT lane, kind, status, value, ROW_NUMBER() OVER (PARTITION BY lane, kind, status ORDER BY _timestamp DESC) AS rn FROM \"javmeta_crawl_queue_by_lane_kind\") AS latest WHERE rn = 1 ORDER BY rows DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -82,7 +82,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT kind AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_crawl_running_by_lane_kind\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT kind AS \"x_axis_1\", SUM(value) AS \"y_axis_1\" FROM (SELECT lane, kind, value, ROW_NUMBER() OVER (PARTITION BY lane, kind ORDER BY _timestamp DESC) AS rn FROM \"javmeta_crawl_running_by_lane_kind\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -150,7 +150,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT kind AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_crawl_queue_fetched_1m\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT kind AS \"x_axis_1\", SUM(value) AS \"y_axis_1\" FROM (SELECT kind, value, ROW_NUMBER() OVER (PARTITION BY kind ORDER BY _timestamp DESC) AS rn FROM \"javmeta_crawl_queue_fetched_1m\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -218,7 +218,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT kind AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_crawl_queue_failed_1m\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT kind AS \"x_axis_1\", SUM(value) AS \"y_axis_1\" FROM (SELECT kind, value, ROW_NUMBER() OVER (PARTITION BY kind ORDER BY _timestamp DESC) AS rn FROM \"javmeta_crawl_queue_failed_1m\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -286,7 +286,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT kind AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_crawl_queue_oldest_due_age_seconds\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT kind AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT kind, value, ROW_NUMBER() OVER (PARTITION BY kind ORDER BY _timestamp DESC) AS rn FROM \"javmeta_crawl_queue_oldest_due_age_seconds\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -422,7 +422,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT queue, node, MAX(value) AS workers FROM \"javmeta_horizon_workers\" GROUP BY queue, node ORDER BY node, queue",
+              "query": "SELECT queue, node, value AS workers FROM (SELECT queue, node, value, ROW_NUMBER() OVER (PARTITION BY queue, node ORDER BY _timestamp DESC) AS rn FROM \"javmeta_horizon_workers\") AS latest WHERE rn = 1 ORDER BY node, queue",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -472,7 +472,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT source AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_source_throttle_events_1m\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT source AS \"x_axis_1\", SUM(value) AS \"y_axis_1\" FROM (SELECT source, kind, value, ROW_NUMBER() OVER (PARTITION BY source, kind ORDER BY _timestamp DESC) AS rn FROM \"javmeta_source_throttle_events_1m\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {

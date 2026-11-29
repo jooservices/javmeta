@@ -236,7 +236,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT source_slug AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_crawl_coverage_detail_done\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT source_slug AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT source_slug, value, ROW_NUMBER() OVER (PARTITION BY source_slug ORDER BY _timestamp DESC) AS rn FROM \"javmeta_crawl_coverage_detail_done\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -304,7 +304,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT source_slug AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_crawl_coverage_detail_pending\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT source_slug AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT source_slug, value, ROW_NUMBER() OVER (PARTITION BY source_slug ORDER BY _timestamp DESC) AS rn FROM \"javmeta_crawl_coverage_detail_pending\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -372,7 +372,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT source_slug AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_crawl_coverage_last_new_item_age_seconds\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT source_slug AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT source_slug, value, ROW_NUMBER() OVER (PARTITION BY source_slug ORDER BY _timestamp DESC) AS rn FROM \"javmeta_crawl_coverage_last_new_item_age_seconds\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -440,7 +440,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT source_slug AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_crawl_coverage_exhausted\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT source_slug AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT source_slug, value, ROW_NUMBER() OVER (PARTITION BY source_slug ORDER BY _timestamp DESC) AS rn FROM \"javmeta_crawl_coverage_exhausted\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {
@@ -508,7 +508,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT tier AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM \"javmeta_movies_completeness_tier\" GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
+              "query": "SELECT tier AS \"x_axis_1\", MAX(value) AS \"y_axis_1\" FROM (SELECT tier, value, ROW_NUMBER() OVER (PARTITION BY tier ORDER BY _timestamp DESC) AS rn FROM \"javmeta_movies_completeness_tier\") AS latest WHERE rn = 1 GROUP BY x_axis_1 ORDER BY y_axis_1 DESC",
               "vrlFunctionQuery": "",
               "customQuery": true,
               "fields": {

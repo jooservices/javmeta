@@ -1,13 +1,13 @@
 {
   "name": "javmeta_deadlock_detected",
-  "description": "The application logged a database deadlock.",
+  "description": "The application logged a database deadlock (message or exception message).",
   "enabled": true,
   "is_real_time": false,
   "stream_type": "logs",
   "stream_name": "javmeta_logs",
   "query_condition": {
     "type": "sql",
-    "sql": "SELECT count(*) AS deadlocks FROM \"javmeta_logs\" WHERE error_message LIKE '%deadlock%' HAVING count(*) > 0"
+    "sql": "SELECT count(*) AS deadlocks FROM \"javmeta_logs\" WHERE lower(message) LIKE '%deadlock%' OR lower(exception_message) LIKE '%deadlock%' HAVING count(*) > 0"
   },
   "trigger_condition": {
     "frequency_type": "minutes",

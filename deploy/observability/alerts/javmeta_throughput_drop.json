@@ -7,7 +7,7 @@
   "stream_name": "javmeta_crawl_queue_fetched_1m",
   "query_condition": {
     "type": "sql",
-    "sql": "SELECT done FROM (SELECT sum(value) AS done FROM \"javmeta_crawl_queue_fetched_1m\") AS window_total WHERE done < 5"
+    "sql": "SELECT done FROM (SELECT COALESCE(sum(value), 0) AS done FROM \"javmeta_crawl_queue_fetched_1m\") AS window_total WHERE done < 5"
   },
   "trigger_condition": {
     "frequency_type": "minutes",

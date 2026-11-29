@@ -56,6 +56,7 @@ environment.
 | `javmeta_deploy_info` | `version`, `php`, `node` | Always 1; a change of `version` marks a deploy. |
 | `javmeta_performer_identity_events_1d` | `event_type` | Identity events of the last day. |
 | `javmeta_performer_identity_reviews_open` | none | Open identity reviews. |
+| `javmeta_metrics_heartbeat` | none | Always 1, one point per `obs:publish-metrics` run; the stale-metrics alert reads it. |
 | `javmeta_fetch_client_abort` | `source` | Browser calls the worker abandoned (error code `client_abort`) in the previous minute. A rising figure means calls may still be running in the browser service. |
 | `javmeta_browser_sessions_open` | none | FlareSolverr sessions still open after the last `crawler:browser-housekeeping` run. |
 | `javmeta_browser_sessions_destroyed` | none | Sessions destroyed by that run. |
