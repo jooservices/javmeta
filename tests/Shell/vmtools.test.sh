@@ -147,4 +147,48 @@ printf '#!/usr/bin/env bash\n[[ "$*" != *xcrawler-egress-probe* ]] || exit 1\nex
 run --apply
 [[ "$code" == 1 ]] && grep -q 'failed: script xcrawler-egress-probe' <<< "$output" || fail 'a failed install was reported as done'
 rm "$fixture/bin/install"
-echo 'OK (17 vmtools scenarios)'
+
+# The shared embedding service: installed only on request, with its own account's unit, code and virtual environment.
+rm -rf "$ns"
+run --apply
+[[ ! -e "$ns/etc/systemd/system/embedder.service" && ! -e "$ns/opt/embedder" ]] || fail 'the embedder was installed without --with-embedder'
+cat > "$fixture/bin/python3" <<STUB
+#!/usr/bin/env bash
+printf '%s %s\n' "python3" "\$*" >> "\$CALLS"
+if [[ "\$1 \$2" == '-m venv' ]]; then
+  mkdir -p "\$3/bin"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "\$3/bin/python"
+  printf '#!/usr/bin/env bash\nprintf "pip %%s\\\\n" "\$*" >> "%s"\nexit 0\n' "\$CALLS" > "\$3/bin/pip"
+  chmod +x "\$3/bin/python" "\$3/bin/pip"
+fi
+exit 0
+STUB
+chmod +x "$fixture/bin/python3"
+: > "$CALLS"
+run --apply --with-embedder
+[[ "$code" == 0 ]] || { echo "$output" >&2; fail 'the embedder install failed'; }
+[[ -f "$ns/opt/embedder/app/embedder_service/app.py" && -f "$ns/opt/embedder/app/embedder_service/registry.py" ]] || fail 'the embedder code was not installed'
+[[ -x "$ns/opt/embedder/venv/bin/python" && -f "$ns/opt/embedder/.dependencies-installed" ]] || fail 'the embedder virtual environment was not built'
+grep -q '^pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.15.0+cpu' "$CALLS" && grep -q '^pip install --no-cache-dir -r .*requirements.production.txt' "$CALLS" || fail 'PyTorch and the requirements were not installed'
+unit="$ns/etc/systemd/system/embedder.service"
+for line in 'User=embedder' 'CPUQuota=600%' 'MemoryMax=10G' 'Nice=10' 'TasksMax=256' 'NoNewPrivileges=true' 'ProtectSystem=strict' 'ProtectHome=true' 'PrivateTmp=true' 'PrivateDevices=true' 'CapabilityBoundingSet=' 'Restart=on-failure' 'RestartSec=2' 'RestartMaxDelaySec=60' 'StateDirectory=embedder' 'Environment=EMBEDDER_PORT=8000' 'Environment=HF_HOME=/var/lib/embedder/hf'; do
+  grep -qx -- "$line" "$unit" || fail "the embedder unit lacks $line"
+done
+grep -q 'UNIT: enable --now embedder.service' <<< "$output" || fail 'the embedder unit was not enabled'
+
+# Nothing changes on a second run, and new code restarts only the embedder.
+: > "$CALLS"
+run --apply --with-embedder
+grep -q 'changed=0 ' <<< "$output" && ! grep -q 'UNIT:' <<< "$output" && [[ ! -s "$CALLS" ]] || fail 'the second embedder run changed something'
+cp "$root/embedder/embedder_service/__init__.py" "$fixture/init.bak"
+echo '# changed' >> "$root/embedder/embedder_service/__init__.py"
+run --apply --with-embedder
+cp "$fixture/init.bak" "$root/embedder/embedder_service/__init__.py"
+grep -q 'CHANGED: embedder module __init__.py' <<< "$output" && grep -q 'UNIT: restart embedder.service' <<< "$output" && ! grep -q 'restart playwright' <<< "$output" || fail 'new embedder code did not restart the embedder alone'
+# A virtual environment whose pip bootstrap failed (a python, no pip) is made again; a complete one is left alone.
+rm -f "$ns/opt/embedder/venv/bin/pip"
+: > "$CALLS"
+run --apply --with-embedder
+grep -q '^python3 -m venv' "$CALLS" && [[ -x "$ns/opt/embedder/venv/bin/pip" ]] && grep -q 'CHANGED: embedder virtual environment' <<< "$output" || fail 'an environment without pip was not repaired'
+rm "$fixture/bin/python3"
+echo 'OK (22 vmtools scenarios)'

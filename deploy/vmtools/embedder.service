@@ -1,0 +1,64 @@
+[Unit]
+Description=XCrawler shared embedding service
+After=network.target
+# More than ten starts in ten minutes stop the restarts: someone has to look.
+StartLimitIntervalSec=600
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=embedder
+Group=embedder
+WorkingDirectory=/opt/embedder/app
+ExecStart=/opt/embedder/venv/bin/python -m embedder_service.main
+Environment=EMBEDDER_HOST=0.0.0.0
+Environment=EMBEDDER_PORT=8000
+Environment=HF_HOME=/var/lib/embedder/hf
+Environment=HF_HUB_DISABLE_TELEMETRY=1
+Environment=PYTHONUNBUFFERED=1
+Environment=OMP_NUM_THREADS=6
+Environment=EMBEDDER_TORCH_THREADS=6
+StateDirectory=embedder
+StateDirectoryMode=0750
+
+# Resources: the service shares the host with n8n, SonarQube and the browser stack.
+CPUQuota=600%
+MemoryHigh=9G
+MemoryMax=10G
+TasksMax=256
+LimitNOFILE=65536
+Nice=10
+
+# A crashed service comes back after 2 s, then 4 s, 8 s ... up to 60 s.
+Restart=on-failure
+RestartSec=2
+RestartSteps=5
+RestartMaxDelaySec=60
+
+# Hardening: the process may write only its own state directory.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

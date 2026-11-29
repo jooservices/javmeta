@@ -1,0 +1,42 @@
+# The embedding service has its own tests (no model weights: a fake backend stands in), run when the embedder changes.
+name: Embedder tests
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - 'embedder/**'
+      - '.github/workflows/embedder-tests.yml'
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'embedder/**'
+      - '.github/workflows/embedder-tests.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: embedder-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Embedder tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the test requirements
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/venv"
+          "${RUNNER_TEMP}/venv/bin/pip" install --no-cache-dir --disable-pip-version-check -r embedder/requirements-test.txt
+
+      - name: Run the tests with full line and branch coverage
+        working-directory: embedder
+        run: '"${RUNNER_TEMP}/venv/bin/python" -m pytest --cov=embedder_service --cov-branch --cov-fail-under=100'

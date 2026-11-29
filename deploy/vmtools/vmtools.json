@@ -31,5 +31,10 @@
     "playwright.service",
     "xcrawler-clean-browser-tmp.timer",
     "xcrawler-egress-probe.timer"
-  ]
+  ],
+  "embedder": {
+    "units": [
+      "embedder.service"
+    ]
+  }
 }

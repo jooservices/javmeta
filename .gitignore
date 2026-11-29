@@ -35,3 +35,8 @@ __pycache__/
 
 # The React UI build (npm run build in ui/ writes it; the deploy builds it on the node)
 /public/web
+
+# Embedder service tests
+embedder/.coverage
+embedder/.pytest_cache/
+embedder/**/__pycache__/
