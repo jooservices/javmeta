@@ -119,6 +119,39 @@ final class ObservabilityImporter
         return $result;
     }
 
+    /**
+     * Import or update the managed dashboards only: no alerts, templates or destinations are touched, so it needs
+     * the OpenObserve connection but no Telegram settings.
+     *
+     * @return array{dry_run: bool, dashboards: int, created: int, updated: int}
+     */
+    public function syncDashboards(bool $dryRun = false): array
+    {
+        $dashboards = $this->loadDefinitions('dashboards');
+        $this->validateDefinitions($dashboards, []);
+        $result = ['dry_run' => $dryRun, 'dashboards' => count($dashboards), 'created' => 0, 'updated' => 0];
+        if ($dryRun) {
+            return $result;
+        }
+
+        $missing = [];
+        foreach (['openobserve.url', 'openobserve.org', 'openobserve.email', 'openobserve.password'] as $name) {
+            if (! is_string(config($name)) || trim((string) config($name)) === '') {
+                $missing[] = $name;
+            }
+        }
+        if ($missing !== []) {
+            throw new RuntimeException('Missing required observability importer configuration: ' . implode(', ', $missing) . '.');
+        }
+
+        $existing = $this->resources($this->path('/dashboards'), 'dashboards');
+        foreach ($dashboards as $dashboard) {
+            $this->upsertDashboard($dashboard, $existing) ? $result['created']++ : $result['updated']++;
+        }
+
+        return $result;
+    }
+
     /** @return list<array<string, mixed>> */
     private function loadDefinitions(string $kind): array
     {

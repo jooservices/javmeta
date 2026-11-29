@@ -1,0 +1,24 @@
+{
+  "name": "javmeta_queue_due_age_high",
+  "description": "Due work of a kind has waited more than 2 hours.",
+  "enabled": true,
+  "is_real_time": false,
+  "stream_type": "metrics",
+  "stream_name": "javmeta_crawl_queue_oldest_due_age_seconds",
+  "query_condition": {
+    "type": "sql",
+    "sql": "SELECT _timestamp, kind, value FROM \"javmeta_crawl_queue_oldest_due_age_seconds\" WHERE value > 7200"
+  },
+  "trigger_condition": {
+    "frequency_type": "minutes",
+    "frequency": 1,
+    "period": 10,
+    "operator": ">",
+    "threshold": 0,
+    "silence": 60
+  },
+  "pending_period_sec": 0,
+  "destinations": [
+    "javmeta_telegram"
+  ]
+}

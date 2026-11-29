@@ -1,0 +1,24 @@
+{
+  "name": "javmeta_worker_saturation",
+  "description": "Every worker of a node and lane has been busy for 10 minutes.",
+  "enabled": true,
+  "is_real_time": false,
+  "stream_type": "metrics",
+  "stream_name": "javmeta_workers",
+  "query_condition": {
+    "type": "sql",
+    "sql": "SELECT node, lane, busy, total FROM (SELECT node, lane, sum(CASE WHEN state = 'busy' THEN value ELSE 0 END) AS busy, sum(CASE WHEN state = 'total' THEN value ELSE 0 END) AS total FROM \"javmeta_workers\" GROUP BY node, lane) AS lanes WHERE total > 0 AND busy >= 0.95 * total"
+  },
+  "trigger_condition": {
+    "frequency_type": "minutes",
+    "frequency": 1,
+    "period": 10,
+    "operator": ">",
+    "threshold": 0,
+    "silence": 60
+  },
+  "pending_period_sec": 0,
+  "destinations": [
+    "javmeta_telegram"
+  ]
+}

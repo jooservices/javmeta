@@ -1,0 +1,24 @@
+{
+  "name": "javmeta_metrics_stale",
+  "description": "No queue metric arrived in 10 minutes: the publisher or the pipeline is down.",
+  "enabled": true,
+  "is_real_time": false,
+  "stream_type": "metrics",
+  "stream_name": "javmeta_crawl_queue_depth",
+  "query_condition": {
+    "type": "sql",
+    "sql": "SELECT points FROM (SELECT count(*) AS points FROM \"javmeta_crawl_queue_depth\") AS window_points WHERE points = 0"
+  },
+  "trigger_condition": {
+    "frequency_type": "minutes",
+    "frequency": 1,
+    "period": 10,
+    "operator": ">",
+    "threshold": 0,
+    "silence": 60
+  },
+  "pending_period_sec": 0,
+  "destinations": [
+    "javmeta_telegram_critical"
+  ]
+}

@@ -288,6 +288,23 @@ previous hour. Application logs and metric points carry the `APP_ENV` value as
 the `environment` label and `JAVMETA_ROLE` as `role`; staging runtimes should
 therefore report `environment=staging`.
 
+### Fleet dashboards and alert rules
+
+`php artisan observability:dashboards:sync` creates or updates only the dashboards (no alerts, templates or Telegram destination, so no Telegram settings are needed); `--dry-run` validates the files without contacting OpenObserve. The six fleet dashboards read the metric families of `obs:publish-metrics` (see `telemetry.md`):
+
+| Dashboard | Shows |
+|---|---|
+| JAVMETA Fleet overview | Release and node, source freshness, queue by status, dependencies, node CPU and disk, failed jobs, alerts firing. |
+| JAVMETA Crawl throughput and quality | Pages, new movies and failures per hour, success ratio, fetch duration p50 and p95, failure classes, attempts. |
+| JAVMETA Queues and workers | Queue by lane, kind and status, running, done and failed per minute, oldest due age, Horizon workers, politeness events. |
+| JAVMETA Browser services | FlareSolverr sessions, Playwright queue, active calls and memory, abandoned calls, slot use. |
+| JAVMETA Data growth | Movies, performers, observations per day, coverage per source, completeness. |
+| JAVMETA Identity merges | Identity events, open reviews, observation conflicts, movies needing review. |
+
+`php artisan observability:import` also imports nine fleet alert rules: `javmeta_throughput_drop`, `javmeta_fetch_error_rate_rise`, `javmeta_queue_due_age_high`, `javmeta_worker_saturation`, `javmeta_failed_jobs_high`, `javmeta_deadlock_detected` (reads the application logs for the word deadlock), `javmeta_browser_overload`, `javmeta_node_disk_high` and `javmeta_metrics_stale` (critical). An alert whose stream has no data yet stays pending until the first publish; rerun the import.
+
+Prometheus: the application does not expose a scrape endpoint for these streams (it was optional in the ticket). The fleet-level Prometheus rules (node down, CPU, browser stack watchdog) are in `ops/monitoring/prometheus/rules/09-xcrawler.yml`, and a test checks that every rule file parses.
+
 Run the offline plan in the CI/PHP image:
 
 ```bash

@@ -1,0 +1,24 @@
+{
+  "name": "javmeta_throughput_drop",
+  "description": "Fewer than 5 rows finished in 15 minutes: the crawl has nearly stopped.",
+  "enabled": true,
+  "is_real_time": false,
+  "stream_type": "metrics",
+  "stream_name": "javmeta_crawl_queue_done_1m",
+  "query_condition": {
+    "type": "sql",
+    "sql": "SELECT done FROM (SELECT sum(value) AS done FROM \"javmeta_crawl_queue_done_1m\") AS window_total WHERE done < 5"
+  },
+  "trigger_condition": {
+    "frequency_type": "minutes",
+    "frequency": 1,
+    "period": 15,
+    "operator": ">",
+    "threshold": 0,
+    "silence": 60
+  },
+  "pending_period_sec": 0,
+  "destinations": [
+    "javmeta_telegram"
+  ]
+}
