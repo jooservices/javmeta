@@ -218,6 +218,7 @@ Exit codes: `0` every check matches, `1` at least one difference, `2` usage erro
 
 - Dry run by default (`WOULD:` lines); `--apply` needs root. Each step prints `OK` when the host already matches and `CHANGED` when it was written, so a second run reports `changed=0` and touches neither systemd nor a service. A changed unit reloads systemd; new FlareSolverr or fetch server files restart only that service.
 - `--prefix DIR` installs into a disposable namespace (no root, no systemd, `UNIT:` lines instead of `systemctl`), which is how the role is tested.
-- FlareSolverr is installed only when the downloaded archive matches its checksum; nothing is changed otherwise.
+- FlareSolverr is replaced only when the downloaded archive matches its checksum; on a mismatch the run stops and the installed FlareSolverr stays as it was (directories and packages of earlier steps may already exist).
+- The browser, the modules and Chromium are installed as the service account, so the services find them. A hand-built `crawlerx-fetch.service` is stopped and kept aside as `crawlerx-fetch.service.retired-<time>` before `playwright.service` takes its name as an alias. A changed unit, a new FlareSolverr or new fetch server files restart that service, and a restart that is due survives a failed run (`/var/lib/xcrawler-vmtools/pending-*`).
 - The playwright unit keeps the `crawlerx-fetch.service` alias used by the earlier hand-built host.
 

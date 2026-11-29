@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Browser-services watchdog for vm-tools (.19). Owner rule: no job process may live longer than 45 minutes.
-#  1. Inside flaresolverr.service and crawlerx-fetch.service cgroups, everything except the service MainPID
+#  1. Inside flaresolverr.service and playwright.service cgroups (crawlerx-fetch is only an alias of the latter), everything except the service MainPID
 #     (and, for flaresolverr, its own Xvfb child) older than MAX_AGE_MIN is terminated (TERM, then KILL).
 #  2. Orphans (ppid 1) of the browser stack (Xvfb, chrome, chromedriver, chrome_crashpad) owned by BROWSER_USER and older than MAX_AGE_MIN.
 #  3. Stale temp data in /tmp (org.chromium.*, abandoned profile dirs), as before.
@@ -11,13 +11,15 @@ set -uo pipefail
 BROWSER_USER=${BROWSER_USER:-joos}; TEXTFILE_DIR=${TEXTFILE_DIR:-/var/lib/prometheus/node-exporter}
 MAX_AGE_MIN=${MAX_AGE_MIN:-45}; ORG_AGE=${ORG_AGE:-90}; PROFILE_AGE=${PROFILE_AGE:-180}; DRY=${DRY:-0}
 max=$((MAX_AGE_MIN*60)); reaped_cg=0; reaped_orphans=0; n_org=0; n_prof=0
+# The processes of a service, from the cgroup systemd reports for it (the path follows the unit's real name, not an alias).
+cgroup_procs() { local cg; cg=$(systemctl show "$1" -p ControlGroup --value 2>/dev/null) || return 0; [ -n "$cg" ] || return 0; cat "/sys/fs/cgroup$cg/cgroup.procs" 2>/dev/null || true; }
 kill_tree() { local p=$1 c; for c in $(pgrep -P "$p" 2>/dev/null); do kill_tree "$c" "${2:-TERM}"; done; kill -"${2:-TERM}" "$p" 2>/dev/null || true; }
 declare -a victims=()
-for svc in flaresolverr crawlerx-fetch; do
+for svc in flaresolverr playwright; do
   main=$(systemctl show "$svc" -p MainPID --value 2>/dev/null || echo 0); [ "${main:-0}" -gt 0 ] || continue
   keep=" $main "
   if [ "$svc" = flaresolverr ]; then for x in $(pgrep -P "$main" -x Xvfb 2>/dev/null); do keep="$keep$x "; done; fi
-  for p in $(cat "/sys/fs/cgroup/system.slice/$svc.service/cgroup.procs" 2>/dev/null); do
+  for p in $(cgroup_procs "$svc"); do
     [[ "$keep" == *" $p "* ]] && continue
     age=$(ps -o etimes= -p "$p" 2>/dev/null | tr -d ' ') || continue; [ -n "$age" ] || continue
     [ "$age" -gt "$max" ] || continue
@@ -32,18 +34,19 @@ if [ "$DRY" != 1 ] && [ "${#victims[@]}" -gt 0 ]; then
   for v in "${victims[@]}"; do kill_tree "$v" TERM; done; sleep 8
   for v in "${victims[@]}"; do kill -0 "$v" 2>/dev/null && kill_tree "$v" KILL; done
 fi
-mapfile -t org < <(find /tmp -maxdepth 1 -type d -user "$BROWSER_USER" -name 'org.chromium.*' -mmin +"$ORG_AGE" 2>/dev/null); n_org=${#org[@]}
-if [ "$DRY" != 1 ] && [ "$n_org" -gt 0 ]; then printf '%s\0' "${org[@]}" | ionice -c3 nice -n19 xargs -0 -n 200 rm -rf --one-file-system; fi
+# Names may hold newlines: they are NUL separated end to end, and `--` ends the options of rm.
+mapfile -d '' -t org < <(find /tmp -maxdepth 1 -type d -user "$BROWSER_USER" -name 'org.chromium.*' -mmin +"$ORG_AGE" -print0 2>/dev/null); n_org=${#org[@]}
+if [ "$DRY" != 1 ] && [ "$n_org" -gt 0 ]; then printf '%s\0' "${org[@]}" | ionice -c3 nice -n19 xargs -0 -n 200 rm -rf --one-file-system --; fi
 in_use=$(ps -eo args | grep -oE "user-data-dir=[^ ]+|/tmp/(tmp|playwright)[A-Za-z0-9_.-]+" | sed 's/^user-data-dir=//' | sort -u)
-while IFS= read -r d; do
-  grep -qxF "$d" <<< "$in_use" && continue
+while IFS= read -r -d '' d; do
+  grep -qxF -- "$d" <<< "$in_use" && continue
   [ -z "$(find "$d" -type f -mmin -"$PROFILE_AGE" -print -quit 2>/dev/null)" ] || continue
-  n_prof=$((n_prof+1)); [ "$DRY" = 1 ] || rm -rf --one-file-system "$d"
-done < <(find /tmp -maxdepth 1 -type d -user "$BROWSER_USER" \( -name 'tmp*' -o -name 'playwright_chromiumdev_profile-*' \) -mmin +"$PROFILE_AGE" 2>/dev/null)
+  n_prof=$((n_prof+1)); [ "$DRY" = 1 ] || rm -rf --one-file-system -- "$d"
+done < <(find /tmp -maxdepth 1 -type d -user "$BROWSER_USER" \( -name 'tmp*' -o -name 'playwright_chromiumdev_profile-*' \) -mmin +"$PROFILE_AGE" -print0 2>/dev/null)
 sleep 1
 zombies=$(ps -eo stat= | grep -c '^Z' || true)
 old_left=0
-for svc in flaresolverr crawlerx-fetch; do main=$(systemctl show "$svc" -p MainPID --value 2>/dev/null || echo 0); for p in $(cat "/sys/fs/cgroup/system.slice/$svc.service/cgroup.procs" 2>/dev/null); do [ "$p" = "$main" ] && continue; a=$(ps -o etimes= -p "$p" 2>/dev/null | tr -d ' '); [ -n "$a" ] && [ "$a" -gt "$max" ] && [ "$(ps -o comm= -p "$p")" != Xvfb ] && old_left=$((old_left+1)); done; done
+for svc in flaresolverr playwright; do main=$(systemctl show "$svc" -p MainPID --value 2>/dev/null || echo 0); for p in $(cgroup_procs "$svc"); do [ "$p" = "$main" ] && continue; a=$(ps -o etimes= -p "$p" 2>/dev/null | tr -d ' '); [ -n "$a" ] && [ "$a" -gt "$max" ] && [ "$(ps -o comm= -p "$p")" != Xvfb ] && old_left=$((old_left+1)); done; done
 if [ "$DRY" != 1 ]; then
   tf=$TEXTFILE_DIR; t=$(mktemp "$tf/.xcrawler_browser.XXXXXX")
   { echo "# TYPE xcrawler_browser_cleanup_last_run_timestamp_seconds gauge"; echo "xcrawler_browser_cleanup_last_run_timestamp_seconds $(date +%s)"

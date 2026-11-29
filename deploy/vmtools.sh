@@ -52,10 +52,10 @@ record() { # STATE WHAT
 # act WHAT COMMAND...: in a dry run nothing is executed and the step is reported as WOULD.
 act() {
   local what="$1"; shift
-  if (( apply )); then "$@"; record CHANGED "$what"; else record WOULD "$what"; fi
+  if (( apply )); then "$@" >&2 || fail "failed: $what"; record CHANGED "$what"; else record WOULD "$what"; fi
 }
 control() {
-  if [[ -n "$prefix" ]]; then (( json )) || printf 'UNIT: %s\n' "$*"; else systemctl "$@"; fi
+  if [[ -n "$prefix" ]]; then printf 'UNIT: %s\n' "$*" >&2; else systemctl "$@"; fi
 }
 render() { # TEMPLATE -> stdout
   local content key value
@@ -77,14 +77,26 @@ render() { # TEMPLATE -> stdout
 owned_directory() { # PATH MODE
   if [[ -d "$1" ]]; then record OK "directory $1"; return 0; fi
   act "create directory $1" install -d -m "$2" "$1"
-  [[ -n "$prefix" ]] || { (( ! apply )) || chown "$user:$user" "$1" 2>/dev/null || true; }
+  # The account's own primary group: it need not carry the name of the account.
+  [[ -n "$prefix" ]] || { (( ! apply )) || chown "$user:" "$1" || fail "could not hand $1 to $user"; }
 }
-install_file() { # SOURCE DESTINATION MODE WHAT
+# install_file SOURCE DESTINATION MODE WHAT: sets file_changed to 1 when the file was (or would be) written; a failure stops the run.
+file_changed=0
+install_file() {
   local source="$1" destination="$2" mode="$3" what="$4"
+  file_changed=0
   if [[ -f "$destination" ]] && cmp -s -- "$source" "$destination"; then record OK "$what"; return 0; fi
   act "$what" install -D -m "$mode" "$source" "$destination"
-  return 1
+  file_changed=1
 }
+# Work done as the service account, so that browsers and modules land where its services look for them.
+as_user() {
+  if [[ -n "$prefix" ]]; then "$@"; else runuser -u "$user" -- "$@"; fi
+}
+state_dir="$(host_path /var/lib/xcrawler-vmtools)"
+# A restart that is due survives a failed run: it is cleared only after the service restarted.
+mark_pending() { (( ! apply )) || { install -d -m 755 "$state_dir"; : > "$state_dir/pending-$1"; }; }
+clear_pending() { rm -f -- "$state_dir/pending-$1"; }
 
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
@@ -124,69 +136,109 @@ step_flaresolverr() {
   mv -- "$flaresolverr_dir/flaresolverr.new" "$flaresolverr_dir/flaresolverr"
   rm -rf -- "$flaresolverr_dir/flaresolverr.old"
   printf '%s\n' "$flaresolverr_version" > "$marker"
-  [[ -n "$prefix" ]] || chown -R "$user:$user" "$flaresolverr_dir"
+  [[ -n "$prefix" ]] || chown -R "$user:" "$flaresolverr_dir"
   flaresolverr_updated=1
+  mark_pending flaresolverr
   record CHANGED "install FlareSolverr $flaresolverr_version"
 }
 
 step_fetch_server() {
-  local file lock_changed=0 script_changed=0 missing=0
+  local file lock_changed=0 script_changed=0 missing=0 wanted installed='' marker="$fetch_dir/.dependencies-installed" scripts
   for file in package.json package-lock.json; do [[ -f "$crawlerx/$file" ]] || fail "$crawlerx/$file is missing; the CrawlerX package must ship it"; done
-  for file in $(jq -r '.fetch_scripts[]' "$config"); do [[ -f "$crawlerx/scripts/$file" ]] || fail "$crawlerx/scripts/$file is missing"; done
-  for file in $(jq -r '.fetch_scripts[]' "$config"); do
-    install_file "$crawlerx/scripts/$file" "$fetch_dir/scripts/$file" 644 "fetch server script $file" || script_changed=1
+  [[ -f "$crawlerx/scripts/fetch-server.mjs" ]] || fail "$crawlerx/scripts/fetch-server.mjs is missing"
+  # Every module of the scripts directory: the entry point imports the others, so a fixed list would go stale.
+  mapfile -t scripts < <(cd "$crawlerx/scripts" && ls -1 -- *.mjs)
+  for file in "${scripts[@]}"; do
+    install_file "$crawlerx/scripts/$file" "$fetch_dir/scripts/$file" 644 "fetch server script $file"
+    (( ! file_changed )) || script_changed=1
   done
   for file in package.json package-lock.json; do
-    install_file "$crawlerx/$file" "$fetch_dir/$file" 644 "fetch server $file" || lock_changed=1
+    install_file "$crawlerx/$file" "$fetch_dir/$file" 644 "fetch server $file"
+    (( ! file_changed )) || lock_changed=1
   done
-  if [[ -d "$fetch_dir/node_modules" && "$lock_changed" == 0 ]]; then record OK 'fetch server dependencies'
+  wanted="$(sha256sum "$crawlerx/package-lock.json" | cut -d' ' -f1)"
+  [[ ! -f "$marker" ]] || installed="$(cat "$marker")"
+  # The marker is written only after the modules and Chromium are both installed, so a failed retry starts again.
+  if [[ -d "$fetch_dir/node_modules" && "$installed" == "$wanted" ]]; then record OK 'fetch server dependencies and Chromium'
   else
     if (( apply )); then
-      (cd "$fetch_dir" && npm ci --omit=dev --no-audit --no-fund) >/dev/null || fail 'npm ci failed'
-      (cd "$fetch_dir" && npx --no-install playwright install chromium) >/dev/null || fail 'playwright install chromium failed'
-      [[ -n "$prefix" ]] || chown -R "$user:$user" "$fetch_dir"
+      [[ -n "$prefix" ]] || chown -R "$user:" "$fetch_dir" || fail "could not hand $fetch_dir to $user"
+      rm -f -- "$marker"
+      (cd "$fetch_dir" && as_user npm ci --omit=dev --no-audit --no-fund) >&2 || fail 'npm ci failed'
+      (cd "$fetch_dir" && as_user npx --no-install playwright install chromium) >&2 || fail 'playwright install chromium failed'
+      printf '%s\n' "$wanted" > "$marker"
+      [[ -n "$prefix" ]] || chown "$user:" "$marker" || true
       record CHANGED 'fetch server dependencies and Chromium'
     else record WOULD 'fetch server dependencies and Chromium'; fi
     missing=1
   fi
-  (( script_changed || missing )) && fetch_updated=1
+  if (( script_changed || missing )); then fetch_updated=1; mark_pending playwright; fi
   return 0
 }
 
 step_scripts() {
   local file
   for file in $(jq -r '.scripts[]' "$config"); do
-    install_file "$kit/$file" "$bin_dir/$file" 755 "script $file" || true
+    install_file "$kit/$file" "$bin_dir/$file" 755 "script $file"
   done
 }
 
+# The hand-built host runs the browser service as its own crawlerx-fetch.service; the role owns it as an alias of playwright.service.
+retire_legacy_fetch_unit() {
+  local legacy="$unit_dir/crawlerx-fetch.service" new="$unit_dir/playwright.service" stamp
+  if [[ ! -e "$legacy" && ! -L "$legacy" ]]; then record OK 'no hand-built crawlerx-fetch.service'; return; fi
+  if [[ -L "$legacy" && "$(readlink -f "$legacy")" == "$(readlink -f "$new")" ]]; then record OK 'crawlerx-fetch.service is the alias of playwright.service'; return; fi
+  stamp="$(date +%Y%m%d%H%M%S)"
+  retire() {
+    control disable --now crawlerx-fetch.service >&2 || true
+    mv -- "$legacy" "$legacy.retired-$stamp"
+    [[ ! -d "$legacy.d" ]] || mv -- "$legacy.d" "$legacy.d.retired-$stamp"
+    control daemon-reload
+  }
+  act 'retire the hand-built crawlerx-fetch.service (kept as .retired-*)' retire
+}
+
 step_units() {
-  local unit units_changed=0 rendered
+  local unit units_changed=0 rendered started=() svc existed new_units=()
   for unit in $(jq -r '.units[]' "$config"); do
     rendered="$work/$unit"
     render "$kit/$unit" > "$rendered"
-    install_file "$rendered" "$unit_dir/$unit" 644 "unit $unit" || { units_changed=1; changed_units+=("$unit"); }
+    existed=0; [[ ! -f "$unit_dir/$unit" ]] || existed=1
+    install_file "$rendered" "$unit_dir/$unit" 644 "unit $unit"
+    if (( file_changed )); then units_changed=1; changed_units+=("$unit"); (( existed )) || new_units+=("$unit"); fi
   done
-  if (( units_changed )) && (( apply )); then control daemon-reload; fi
+  # A changed unit changes how its process runs (the account, the concurrency, the paths): the process has to restart.
+  if printf '%s\n' "${changed_units[@]:-}" | grep -Fxq flaresolverr.service; then flaresolverr_updated=1; mark_pending flaresolverr; fi
+  if printf '%s\n' "${changed_units[@]:-}" | grep -Fxq playwright.service; then fetch_updated=1; mark_pending playwright; fi
+  retire_legacy_fetch_unit
+  if (( units_changed )) && (( apply )); then control daemon-reload >&2; fi
   for unit in $(jq -r '.enable_now[]' "$config"); do
-    if (( apply )); then
-      if [[ -n "$prefix" ]]; then
-        # A namespace has no systemd to ask: a changed unit is the only reason to (re)start it.
-        if printf '%s\n' "${changed_units[@]:-}" | grep -Fxq "$unit"; then control enable --now "$unit"; fi
-      elif ! systemctl is-enabled --quiet "$unit" 2>/dev/null || ! systemctl is-active --quiet "$unit" 2>/dev/null; then
-        control enable --now "$unit"; record CHANGED "enable and start $unit"
-      fi
+    if (( ! apply )); then continue; fi
+    if [[ -n "$prefix" ]]; then
+      # A namespace has no systemd to ask: a unit that is new is the only one to enable and start; a changed one restarts below.
+      if printf '%s\n' "${new_units[@]:-}" | grep -Fxq "$unit"; then control enable --now "$unit"; started+=("$unit"); fi
+    elif ! systemctl is-enabled --quiet "$unit" 2>/dev/null || ! systemctl is-active --quiet "$unit" 2>/dev/null; then
+      control enable --now "$unit" >&2 || fail "could not enable $unit"; record CHANGED "enable and start $unit"; started+=("$unit")
     fi
   done
   if (( apply )); then
-    if (( flaresolverr_updated )) && [[ -z "$prefix" ]]; then control restart flaresolverr.service; record CHANGED 'restart flaresolverr.service (new version)'; fi
-    if (( fetch_updated )) && [[ -z "$prefix" ]]; then control restart playwright.service; record CHANGED 'restart playwright.service (new scripts)'; fi
-    if (( flaresolverr_updated )) && [[ -n "$prefix" ]]; then control restart flaresolverr.service; fi
-    if (( fetch_updated )) && [[ -n "$prefix" ]]; then control restart playwright.service; fi
+    for svc in flaresolverr playwright; do
+      local flag=flaresolverr_updated
+      [[ "$svc" == flaresolverr ]] || flag=fetch_updated
+      (( ${!flag} )) || continue
+      # A service that was started just now already runs the new files.
+      if ! printf '%s\n' "${started[@]:-}" | grep -Fxq "$svc.service"; then
+        control restart "$svc.service" >&2 || fail "could not restart $svc.service"
+        [[ -n "$prefix" ]] || record CHANGED "restart $svc.service"
+      fi
+      clear_pending "$svc"
+    done
   fi
 }
 
 flaresolverr_updated=0 fetch_updated=0 changed_units=()
+[[ ! -e "$state_dir/pending-flaresolverr" ]] || flaresolverr_updated=1
+[[ ! -e "$state_dir/pending-playwright" ]] || fetch_updated=1
 step_account
 step_directories
 step_node_exporter

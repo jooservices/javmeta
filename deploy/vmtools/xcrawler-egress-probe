@@ -14,6 +14,8 @@ dur=$(awk -v s="$start" -v e="$(date +%s.%N)" 'BEGIN{printf "%.3f", e-s}')
 now=$(date +%s)
 last_ip=""; changed_ts=$now; changes=0
 [[ -f "$STATE" ]] && read -r last_ip changed_ts changes < "$STATE"
+# A damaged record (a stopped write, a hand edit) starts over instead of printing an empty counter.
+[[ "$changed_ts" =~ ^[0-9]+$ && "$changes" =~ ^[0-9]+$ ]] || { last_ip=""; changed_ts=$now; changes=0; }
 ok=0
 if [[ -n "$ip" ]]; then
   ok=1
@@ -21,11 +23,12 @@ if [[ -n "$ip" ]]; then
     [[ -n "$last_ip" ]] && changes=$((changes+1))
     changed_ts=$now
   fi
-  echo "$ip $changed_ts $changes" > "$STATE"
+  state_tmp=$(mktemp "$STATE.XXXXXX"); echo "$ip $changed_ts $changes" > "$state_tmp"; mv -f "$state_tmp" "$STATE"
 else
   ip=${last_ip:-unknown}
 fi
-tmp=$(mktemp)
+# The temporary file sits beside the metrics file (one filesystem, so the rename is atomic) and does not end in .prom.
+tmp=$(mktemp "$(dirname "$OUT")/.xcrawler_egress.XXXXXX")
 {
   echo '# HELP xcrawler_egress_info Public egress IP of this node (value is always 1).'
   echo '# TYPE xcrawler_egress_info gauge'

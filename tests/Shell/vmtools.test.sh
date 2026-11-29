@@ -11,7 +11,8 @@ ns="$fixture/ns"
 mkdir -p "$fixture/bin" "$fixture/crawlerx/scripts" "$fixture/release/flaresolverr/_internal"
 
 # A CrawlerX package with the scripts the role copies, and a FlareSolverr release archive served from a file.
-for f in $(jq -r '.fetch_scripts[]' "$root/deploy/vmtools/vmtools.json"); do echo "// $f" > "$fixture/crawlerx/scripts/$f"; done
+# The whole import closure of the entry point, as the CrawlerX package ships it.
+for f in fetch-server playwright-fetch puppeteer-stealth-fetch ssrf-guard ssrf-proxy fetch-limits request-security interstitials robots-fetch robots-policy; do echo "// $f" > "$fixture/crawlerx/scripts/$f.mjs"; done
 echo '{"name":"crawlerx-scripts","dependencies":{"playwright":"1.65.1"}}' > "$fixture/crawlerx/package.json"
 echo '{"lockfileVersion":3}' > "$fixture/crawlerx/package-lock.json"
 printf '#!/usr/bin/env bash\necho flaresolverr\n' > "$fixture/release/flaresolverr/flaresolverr"; chmod +x "$fixture/release/flaresolverr/flaresolverr"
@@ -21,7 +22,8 @@ export CALLS="$fixture/calls"
 cat > "$fixture/bin/stub" <<'STUB'
 #!/usr/bin/env bash
 printf '%s %s\n' "${0##*/}" "$*" >> "$CALLS"
-if [[ "${0##*/}" == npm && "$1" == ci ]]; then mkdir -p node_modules; fi
+if [[ "${0##*/}" == npm && "$1" == ci ]]; then mkdir -p node_modules; echo 'npm noise on stdout'; fi
+if [[ "${0##*/}" == npx && -e "$CALLS.fail-chromium" ]]; then rm -f "$CALLS.fail-chromium"; exit 1; fi
 exit 0
 STUB
 chmod +x "$fixture/bin/stub"
@@ -40,7 +42,9 @@ run --apply
 [[ "$code" == 0 ]] || { echo "$output" >&2; fail "apply failed (exit $code)"; }
 home="$ns/home/joos"
 [[ -x "$home/flaresolverr/flaresolverr/flaresolverr" && "$(cat "$home/flaresolverr/VERSION")" == v3.5.2 ]] || fail 'FlareSolverr not installed'
-for f in $(jq -r '.fetch_scripts[]' "$root/deploy/vmtools/vmtools.json"); do [[ -f "$home/crawlerx-fetch/scripts/$f" ]] || fail "fetch script $f missing"; done
+for f in $(cd "$fixture/crawlerx/scripts" && ls -1 -- *.mjs); do [[ -f "$home/crawlerx-fetch/scripts/$f" ]] || fail "fetch script $f missing"; done
+[[ -f "$home/crawlerx-fetch/scripts/robots-policy.mjs" && -f "$home/crawlerx-fetch/scripts/fetch-limits.mjs" ]] || fail 'the modules the entry point imports were not installed'
+[[ -f "$home/crawlerx-fetch/.dependencies-installed" ]] || fail 'the dependency marker was not written'
 grep -q '^npm ci --omit=dev' "$CALLS" && grep -q '^npx --no-install playwright install chromium' "$CALLS" || fail 'dependencies and Chromium were not installed'
 [[ -x "$ns/usr/local/bin/xcrawler-browser-watchdog" && -x "$ns/usr/local/bin/xcrawler-egress-probe" ]] || fail 'scripts not installed'
 [[ -d "$ns/var/lib/prometheus/node-exporter" ]] || fail 'textfile directory missing'
@@ -96,4 +100,51 @@ run --apply
 [[ "$code" == 1 ]] && grep -q 'package-lock.json is missing' <<< "$output" || fail 'a missing lock file was accepted'
 if bash "$script" --apply --prefix "$ns" > /dev/null 2>&1; then fail 'a missing --crawlerx was accepted'; fi
 if bash "$script" --crawlerx "$fixture/crawlerx" --user root --prefix "$ns" >/dev/null 2>&1; then fail 'root accepted as the browser account'; fi
-echo 'OK (10 vmtools scenarios)'
+
+# The output of the tools never reaches the json report (stdout only: the unit lines go to stderr).
+echo '{"lockfileVersion":3}' > "$fixture/crawlerx/package-lock.json"
+rm -rf "$ns"
+set +e; output="$(bash "$script" --apply --json --crawlerx "$fixture/crawlerx" --prefix "$ns" 2>/dev/null)"; code=$?; set -e
+jq -e '.apply == true and .changed > 10' <<< "$output" >/dev/null || { echo "$output" >&2; fail 'tool output polluted the json report'; }
+
+# A failed Chromium install is retried, not remembered as done.
+rm -rf "$ns"; : > "$CALLS"; touch "$CALLS.fail-chromium"
+run --apply
+[[ "$code" == 1 ]] && grep -q 'playwright install chromium failed' <<< "$output" && [[ ! -e "$ns/home/joos/crawlerx-fetch/.dependencies-installed" ]] || fail 'a failed Chromium install was accepted'
+: > "$CALLS"
+run --apply
+[[ "$code" == 0 ]] && grep -q '^npx --no-install playwright install chromium' "$CALLS" && [[ -e "$ns/home/joos/crawlerx-fetch/.dependencies-installed" ]] || fail 'the retry did not install Chromium'
+
+# A changed unit restarts its service, an identical run does not.
+run --apply --max-concurrency 2
+grep -q 'UNIT: restart playwright.service' <<< "$output" && grep -q '^Environment=CRAWLERX_BROWSER_MAX_CONCURRENCY=2$' "$ns/etc/systemd/system/playwright.service" || fail 'a new concurrency did not restart the Playwright service'
+run --apply --max-concurrency 2
+! grep -q 'UNIT:' <<< "$output" || fail 'an identical run restarted a service'
+
+# A restart that is due survives a failed run.
+rm -rf "$ns"; run --apply
+echo old > "$ns/home/joos/flaresolverr/VERSION"
+mv "$fixture/crawlerx/package-lock.json" "$fixture/lock.keep"
+run --apply
+[[ "$code" == 1 ]] || fail 'a missing lock file must fail the run'
+mv "$fixture/lock.keep" "$fixture/crawlerx/package-lock.json"
+run --apply
+grep -q 'UNIT: restart flaresolverr.service' <<< "$output" || fail 'the restart of the upgraded FlareSolverr was lost after a failed run'
+run --apply
+! grep -q 'UNIT:' <<< "$output" || fail 'the restart was repeated'
+
+# A hand-built crawlerx-fetch.service is retired before the alias is enabled.
+rm -rf "$ns"; mkdir -p "$ns/etc/systemd/system/crawlerx-fetch.service.d"
+printf '[Service]\nExecStart=/usr/local/bin/node scripts/fetch-server.mjs\n' > "$ns/etc/systemd/system/crawlerx-fetch.service"
+run --apply
+[[ "$code" == 0 ]] && grep -q 'CHANGED: retire the hand-built crawlerx-fetch.service' <<< "$output" || { echo "$output" >&2; fail 'the hand-built unit was not retired'; }
+ls "$ns"/etc/systemd/system/ | grep -q '^crawlerx-fetch.service.retired-' && [[ ! -e "$ns/etc/systemd/system/crawlerx-fetch.service" ]] || fail 'the hand-built unit was not kept aside'
+[[ "$(grep -n 'retire' <<< "$output" | head -1 | cut -d: -f1)" -lt "$(grep -n 'UNIT: enable --now playwright.service' <<< "$output" | head -1 | cut -d: -f1)" ]] || fail 'the legacy unit must be retired before playwright.service is enabled'
+
+# A helper that cannot be installed fails the run.
+rm -rf "$ns"
+printf '#!/usr/bin/env bash\n[[ "$*" != *xcrawler-egress-probe* ]] || exit 1\nexec /usr/bin/install "$@"\n' > "$fixture/bin/install"; chmod +x "$fixture/bin/install"
+run --apply
+[[ "$code" == 1 ]] && grep -q 'failed: script xcrawler-egress-probe' <<< "$output" || fail 'a failed install was reported as done'
+rm "$fixture/bin/install"
+echo 'OK (17 vmtools scenarios)'
