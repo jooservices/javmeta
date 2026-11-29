@@ -212,3 +212,13 @@ Exit codes: `0` every check matches, `1` at least one difference, `2` usage erro
 
 `deploy/fleet.sh validate --fleet FILE [--host NAME]... [--probe] [--json]` does this for every host of a private fleet file over SSH. The fleet file is JSON, must not be readable by group or others, and lists `hosts[]` with `name`, `ssh` (`user@host`), `role`, `target`, `service_user` and optionally `unit_prefix`, `ui_host`, `cc_host`, `gatekeeper`, `php_binary`, `embedder_bind`, `embedder_port` (the values the wizard rendered the units from; the manifest defaults apply when absent). A host entry that parity would refuse is a usage error (exit 2), not an unreachable host. The parity script is streamed to the host, run from a temporary directory that is removed afterwards, and the report comes back as JSON. Exit codes: as above, plus `4` when a host could not be reached.
 
+## The vmtools role (browser host)
+
+`deploy/vmtools.sh --crawlerx DIR [--apply] [--user NAME] [--max-concurrency N] [--prefix DIR] [--json]` builds the browser host (vm-tools): FlareSolverr (version and SHA-256 pinned in `deploy/vmtools/vmtools.json`), the CrawlerX Playwright fetch server (the scripts, `package.json` and `package-lock.json` of the CrawlerX package in the release, `npm ci --omit=dev`, Chromium), the node exporter textfile directory, the 45-minute browser watchdog with its 5-minute timer and the egress probe with its 2-minute timer. `DIR` is the CrawlerX package of a release (`vendor/jooservices/crawlerx`).
+
+- Dry run by default (`WOULD:` lines); `--apply` needs root. Each step prints `OK` when the host already matches and `CHANGED` when it was written, so a second run reports `changed=0` and touches neither systemd nor a service. A changed unit reloads systemd; new FlareSolverr or fetch server files restart only that service.
+- `--prefix DIR` installs into a disposable namespace (no root, no systemd, `UNIT:` lines instead of `systemctl`), which is how the role is tested.
+- FlareSolverr is replaced only when the downloaded archive matches its checksum; on a mismatch the run stops and the installed FlareSolverr stays as it was (directories and packages of earlier steps may already exist).
+- The browser, the modules and Chromium are installed as the service account, so the services find them. A hand-built `crawlerx-fetch.service` is stopped and kept aside as `crawlerx-fetch.service.retired-<time>` before `playwright.service` takes its name as an alias. A changed unit, a new FlareSolverr or new fetch server files restart that service, and a restart that is due survives a failed run (`/var/lib/xcrawler-vmtools/pending-*`).
+- The playwright unit keeps the `crawlerx-fetch.service` alias used by the earlier hand-built host.
+

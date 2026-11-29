@@ -33,7 +33,7 @@ Running the command twice in a row is safe: sessions already destroyed are not t
 
 ## 3. Host cleaner
 
-The cleaner on the browser host removes the Chrome processes and temporary files that no service cleans up. It lives outside this repository and is not changed by this work. Suggested alert thresholds on its own figures:
+The cleaner on the browser host is the 45-minute watchdog (`deploy/vmtools/xcrawler-browser-watchdog`, run every 5 minutes by `xcrawler-clean-browser-tmp.timer`). It ends processes of the browser services older than 45 minutes, removes leaked Chromium temp data and writes the `xcrawler_browser_*` textfile metrics for the node exporter. The `vmtools` role (`deploy/vmtools.sh`, see `deploy/production/README.md`) installs it with the services it watches. Suggested alert thresholds on its own figures:
 
 - more than 40 Chrome root processes;
 - the last cleaner run older than 1 hour;
