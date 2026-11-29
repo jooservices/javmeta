@@ -222,3 +222,22 @@ Exit codes: `0` every check matches, `1` at least one difference, `2` usage erro
 - The browser, the modules and Chromium are installed as the service account, so the services find them. A hand-built `crawlerx-fetch.service` is stopped and kept aside as `crawlerx-fetch.service.retired-<time>` before `playwright.service` takes its name as an alias. A changed unit, a new FlareSolverr or new fetch server files restart that service, and a restart that is due survives a failed run (`/var/lib/xcrawler-vmtools/pending-*`).
 - The playwright unit keeps the `crawlerx-fetch.service` alias used by the earlier hand-built host.
 
+## Fleet rolling deploy
+
+`deploy/fleet.sh deploy --fleet FILE --ref REF [--apply] [--host NAME]... [--tolerance PERCENT] [--minutes M] [--settle SECONDS] [--json]` releases a ref host by host, in the order of the fleet file (put the canary first). `REF` is a branch, a tag or a full commit. Without `--apply` it only prints the plan and makes no connection.
+
+For each host:
+
+1. `node-ops.sh baseline` reads this node's successful fetch attempts of the last `--minutes` (default 5). A baseline that cannot be read stops the host before anything is installed (`undecided`).
+2. `node-ops.sh mark` records the release that runs now as the one a rollback returns to (`shared/previous-release`). A rollback never guesses it from the newest directory, because a failed release stays on disk.
+3. The release step runs on the host: a fresh clone of `REF` from the host's `repo_url` and `deploy/install.sh --non-interactive --config <answers> --ref REF --apply <install_flags>`; `answers` is the private answers file that stays on the host. The installer restores the previous release itself when it fails. A host may carry its own `deploy_command` instead (it receives `$REF`); fleet cannot know what such a command changed, so after a failed `deploy_command` look at the host.
+4. After `--settle` seconds (default 120) the gates run on the host: `staging:readiness`, `health:startup` (web and worker for a primary, worker for a worker), Horizon running, and the throughput of the same window at least `100 - --tolerance` percent (default 50, rounded up) of the baseline. They use the host's own `php_binary` when the fleet file names one.
+5. A failed gate rolls that host back and the rollout stops; later hosts are `skipped`. The rollback takes the installer's deploy lock (it is refused while a deploy runs), switches `current` to the recorded release, and restarts the host's units (the `fpm_unit`, `nginx_unit` and `exporter_unit` of the fleet entry when they are not the defaults) and a scheduler that is running. A gate that cannot be decided stops the rollout without rolling back.
+
+`--tolerance`, `--minutes` and `--settle` are plain decimal numbers (no leading zero).
+
+Exit codes: `0` every host deployed, `1` a release step or a gate failed (the host was rolled back, the rollout stopped), `2` usage error, `3` a gate or the baseline could not be decided, `4` a host could not be reached, `5` a rollback failed (look at the host). When several outcomes happen, the most urgent is kept: `5`, then `4`, then `1`, then `3`. `--json` prints the report: `{ref, stopped_at, hosts: [{name, state, detail, gates}]}` with the states `planned`, `deployed`, `rolled_back`, `rollback_failed`, `deploy_failed`, `undecided`, `unreachable`, `skipped`.
+
+`fleet.sh rollback --fleet FILE --host NAME... [--apply]` returns the named hosts to the release recorded before their last deploy (always explicit hosts; a plan without `--apply`). `fleet.sh status --fleet FILE [--host NAME]... [--json]` reads the current and the recorded earlier release of each host without changing anything.
+
+Until the sudo grant of `refresh-units.sh` is decided (BH-ops-010), a host whose service account cannot refresh its units is not ready for an unattended rollout: with `--no-systemd --no-start` the installer switches `current` but starts nothing, so the gates would test the old processes. Refresh and restart such a host by hand (or leave it out of the fleet deploy) until the grant exists.
