@@ -20,6 +20,7 @@ class CrawlEvent extends Model
     public const KIND_SOURCE_TOGGLED = 'source_toggled';
     public const KIND_UI_LOGIN_STATE_CHANGED = 'ui_login_state_changed';
     public const KIND_WORKERS_RECONFIGURED = 'workers_reconfigured';
+    public const KIND_BROWSER_THRESHOLD = 'browser_threshold';
 
     protected $table = 'crawl_events';
     public $timestamps = false;

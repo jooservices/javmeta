@@ -635,6 +635,26 @@ return [
             'label' => 'Crawl dispatch metric threshold (seconds)',
             'description' => 'Warning threshold of the javmeta_crawl_dispatch_stale metric; direct alerts use their own threshold above.',
         ],
+        'crawl__browser_housekeeping_enabled' => [
+            'label' => 'Browser housekeeping',
+            'description' => 'Every 5 minutes destroy FlareSolverr sessions that stayed open too long and read the Playwright status.',
+        ],
+        'browser__session_max_age_minutes' => [
+            'label' => 'Maximum FlareSolverr session age (minutes)',
+            'description' => 'A FlareSolverr session seen for longer than this is destroyed. The age counts from the first run that saw the session.',
+        ],
+        'browser__alert_sessions_open' => [
+            'label' => 'Open FlareSolverr sessions warning threshold',
+            'description' => 'Writes a crawl event when more sessions than this are open. 0 turns it off.',
+        ],
+        'browser__alert_playwright_queued' => [
+            'label' => 'Playwright queue warning threshold',
+            'description' => 'Writes a crawl event when more requests than this wait in Playwright. 0 turns it off.',
+        ],
+        'browser__alert_playwright_rss_mb' => [
+            'label' => 'Playwright memory warning threshold (MB)',
+            'description' => 'Writes a crawl event when the Playwright RSS memory exceeds this. 0 turns it off.',
+        ],
         'alerts__backlog_age_max_minutes' => [
             'label' => 'Due work waiting for more than (minutes)',
             'description' => 'Alerts when the oldest due item of an enabled source has waited longer than this. 0 turns it off.',

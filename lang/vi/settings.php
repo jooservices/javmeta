@@ -635,6 +635,26 @@ return [
             'label' => 'Ngưỡng metric điều phối crawl (giây)',
             'description' => 'Ngưỡng warning của metric javmeta_crawl_dispatch_stale; cảnh báo trực tiếp dùng ngưỡng riêng bên trên.',
         ],
+        'crawl__browser_housekeeping_enabled' => [
+            'label' => 'Bật dọn dẹp dịch vụ trình duyệt',
+            'description' => 'Cứ 5 phút huỷ phiên FlareSolverr mở quá lâu và đọc trạng thái Playwright.',
+        ],
+        'browser__session_max_age_minutes' => [
+            'label' => 'Tuổi tối đa của phiên FlareSolverr (phút)',
+            'description' => 'Phiên FlareSolverr được thấy lâu hơn mức này sẽ bị huỷ. Tuổi tính từ lần chạy đầu tiên thấy phiên đó.',
+        ],
+        'browser__alert_sessions_open' => [
+            'label' => 'Ngưỡng cảnh báo số phiên FlareSolverr đang mở',
+            'description' => 'Ghi sự kiện khi số phiên đang mở vượt mức này. 0 là tắt.',
+        ],
+        'browser__alert_playwright_queued' => [
+            'label' => 'Ngưỡng cảnh báo hàng đợi Playwright',
+            'description' => 'Ghi sự kiện khi số yêu cầu đang chờ ở Playwright vượt mức này. 0 là tắt.',
+        ],
+        'browser__alert_playwright_rss_mb' => [
+            'label' => 'Ngưỡng cảnh báo bộ nhớ Playwright (MB)',
+            'description' => 'Ghi sự kiện khi bộ nhớ RSS của Playwright vượt mức này. 0 là tắt.',
+        ],
         'alerts__backlog_age_max_minutes' => [
             'label' => 'Việc đến hạn chờ quá lâu (phút)',
             'description' => 'Cảnh báo khi việc đến hạn cũ nhất của một nguồn đang bật đã chờ lâu hơn mức này. 0 là tắt.',

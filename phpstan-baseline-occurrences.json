@@ -38,7 +38,7 @@
         },
         {
             "path": "app/Console/Commands/Observability/PublishMetricsCommand.php",
-            "line": 829,
+            "line": 859,
             "identifier": "missingType.iterableValue",
             "messageHash": "e4c86a99306afc70b0315e5e7fa5d08afb106dca0904697cc69228e8b5cc9c21",
             "sourceHash": "f5a70f697a6e35970c0e650846bf935964fc3f83d9f5cc9f11453e639c2a8347"

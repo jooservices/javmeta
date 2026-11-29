@@ -46,6 +46,11 @@ environment.
 | `javmeta_crawl_events_5m` | `kind` | Crawl events created in the previous five minutes. |
 | `javmeta_fetch_method_attempts` | `source`, `method`, `outcome` | Fetch method attempts completed and recorded in the previous minute. |
 | `javmeta_fetch_client_abort` | `source` | Browser calls the worker abandoned (error code `client_abort`) in the previous minute. A rising figure means calls may still be running in the browser service. |
+| `javmeta_browser_sessions_open` | none | FlareSolverr sessions still open after the last `crawler:browser-housekeeping` run. |
+| `javmeta_browser_sessions_destroyed` | none | Sessions destroyed by that run. |
+| `javmeta_playwright_queued` | none | Requests waiting in the Playwright service at that run. |
+| `javmeta_playwright_active` | none | Requests Playwright was running at that run. |
+| `javmeta_playwright_rss_mb` | none | Playwright RSS memory at that run, in megabytes. |
 | `javmeta_fetch_method_preference` | `source`, `method` | Current browser-method preference by source (`1` preferred, `0` otherwise); a source is preferred when any observed host has an active FlareSolverr preference. |
 | `javmeta_playwright_slot_busy_ratio` | — | Estimated Playwright-family slot occupancy over the previous minute, capped at 1.0. |
 | `javmeta_flaresolverr_slot_busy_ratio` | — | Estimated FlareSolverr slot occupancy over the previous minute, capped at 1.0. |

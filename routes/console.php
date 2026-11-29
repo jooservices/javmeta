@@ -77,6 +77,7 @@ if (! app()->runningUnitTests()) {
     $scheduleCommand('crawler:recrawl-incomplete')->hourly()->withoutOverlapping();
     $scheduleCommand('search:backfill-embeddings')->hourly()->withoutOverlapping();
     $scheduleCommand('crawler:watchdog')->everyFiveMinutes();
+    $scheduleCommand('crawler:browser-housekeeping')->everyFiveMinutes()->withoutOverlapping();
     $scheduleCommand('crawler:prune-fetch-attempts')->daily()->withoutOverlapping();
     $scheduleCommand('crawler:stats-rollup')->hourly()->withoutOverlapping();
     $scheduleCommand('crawler:source-health')->dailyAt('04:00')->withoutOverlapping(120)->runInBackground();
