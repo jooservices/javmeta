@@ -655,6 +655,38 @@ return [
             'label' => 'Playwright memory warning threshold (MB)',
             'description' => 'Writes a crawl event when the Playwright RSS memory exceeds this. 0 turns it off.',
         ],
+        'observability__family_fetch' => [
+            'label' => 'Fetch metrics',
+            'description' => 'Turn off to stop obs:publish-metrics from sending this metric family to OpenObserve.',
+        ],
+        'observability__family_queue' => [
+            'label' => 'Queue metrics',
+            'description' => 'Turn off to stop obs:publish-metrics from sending this metric family to OpenObserve.',
+        ],
+        'observability__family_workers' => [
+            'label' => 'Worker metrics',
+            'description' => 'Turn off to stop obs:publish-metrics from sending this metric family to OpenObserve.',
+        ],
+        'observability__family_politeness' => [
+            'label' => 'Source politeness metrics',
+            'description' => 'Turn off to stop obs:publish-metrics from sending this metric family to OpenObserve.',
+        ],
+        'observability__family_feed' => [
+            'label' => 'Feed pool metrics',
+            'description' => 'Turn off to stop obs:publish-metrics from sending this metric family to OpenObserve.',
+        ],
+        'observability__family_host' => [
+            'label' => 'Host and release metrics',
+            'description' => 'Turn off to stop obs:publish-metrics from sending this metric family to OpenObserve.',
+        ],
+        'observability__family_quality' => [
+            'label' => 'Data quality and identity metrics',
+            'description' => 'Turn off to stop obs:publish-metrics from sending this metric family to OpenObserve.',
+        ],
+        'observability__family_browser' => [
+            'label' => 'Browser service metrics',
+            'description' => 'Turn off to stop obs:publish-metrics from sending this metric family to OpenObserve.',
+        ],
         'alerts__backlog_age_max_minutes' => [
             'label' => 'Due work waiting for more than (minutes)',
             'description' => 'Alerts when the oldest due item of an enabled source has waited longer than this. 0 turns it off.',

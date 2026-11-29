@@ -1086,6 +1086,54 @@ Nguồn số liệu CPU, RAM, đĩa của các VM cho trang hạ tầng Command 
 
 Văn bản. Mã mục: `observability.prometheus_url`.
 
+### Gửi chỉ số tải trang
+
+Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.
+
+Bật/tắt. Mã mục: `observability.family_fetch`.
+
+### Gửi chỉ số hàng đợi
+
+Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.
+
+Bật/tắt. Mã mục: `observability.family_queue`.
+
+### Gửi chỉ số worker
+
+Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.
+
+Bật/tắt. Mã mục: `observability.family_workers`.
+
+### Gửi chỉ số độ lịch sự theo nguồn
+
+Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.
+
+Bật/tắt. Mã mục: `observability.family_politeness`.
+
+### Gửi chỉ số feed pool
+
+Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.
+
+Bật/tắt. Mã mục: `observability.family_feed`.
+
+### Gửi chỉ số máy chủ và bản triển khai
+
+Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.
+
+Bật/tắt. Mã mục: `observability.family_host`.
+
+### Gửi chỉ số chất lượng dữ liệu và định danh
+
+Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.
+
+Bật/tắt. Mã mục: `observability.family_quality`.
+
+### Gửi chỉ số dịch vụ trình duyệt
+
+Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.
+
+Bật/tắt. Mã mục: `observability.family_browser`.
+
 ### Gửi log và metric tới OpenObserve
 
 Tắt thì không ghi telemetry.

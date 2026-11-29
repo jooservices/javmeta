@@ -45,6 +45,16 @@ environment.
 | `javmeta_feed_claim_rows_examined_1m` | — | Rows found by claim selection or a source-gate check in the previous minute (up to one per `claimNext` call); it does not estimate database engine scans. |
 | `javmeta_crawl_events_5m` | `kind` | Crawl events created in the previous five minutes. |
 | `javmeta_fetch_method_attempts` | `source`, `method`, `outcome` | Fetch method attempts completed and recorded in the previous minute. |
+| `javmeta_fetch_duration_ms` | `source`, `method`, `quantile` (`p50`, `p95`) | Duration of the fetch attempts recorded in the previous minute, skipped attempts excluded. |
+| `javmeta_fetch_failures_1m` | `source`, `class` (`blocked`, `http_403`, `challenge`, `ssrf`) | Failed attempts of the previous minute by failure class. |
+| `javmeta_crawl_queue_by_lane_kind` | `lane`, `kind`, `status` | Queue rows by claimed lane (`unclaimed` before a claim), kind and status. |
+| `javmeta_crawl_queue_done_1m` / `javmeta_crawl_queue_failed_1m` | `kind` | Rows finished or failed in the previous minute. |
+| `javmeta_crawl_queue_oldest_due_age_seconds` | `kind` | Age of the oldest due pending or retry row. |
+| `javmeta_crawl_running_by_lane_kind` | `lane`, `kind` | Rows being worked on now; read against `javmeta_horizon_workers` (capacity per queue and node) for utilization. |
+| `javmeta_source_throttle_events_1m` | `source`, `kind` (`rate_limited`, `blocked`, `challenge`, `proxy_exhausted`) | Politeness events of the previous minute. |
+| `javmeta_deploy_info` | `version`, `php`, `node` | Always 1; a change of `version` marks a deploy. |
+| `javmeta_performer_identity_events_1d` | `event_type` | Identity events of the last day. |
+| `javmeta_performer_identity_reviews_open` | none | Open identity reviews. |
 | `javmeta_fetch_client_abort` | `source` | Browser calls the worker abandoned (error code `client_abort`) in the previous minute. A rising figure means calls may still be running in the browser service. |
 | `javmeta_browser_sessions_open` | none | FlareSolverr sessions still open after the last `crawler:browser-housekeeping` run. |
 | `javmeta_browser_sessions_destroyed` | none | Sessions destroyed by that run. |
@@ -489,3 +499,9 @@ IPs, sources and methods to see whether blocks follow a particular egress
 address. A healthy active node should report `node_egress_probe_ok=1` and one
 `node_egress_info` point; the browser info point appears after its first
 successful browser-host probe. No fetch attempt is delayed when a probe fails.
+
+## Metric families and structured crawl logs
+
+`obs:publish-metrics` groups its streams into families that can each be switched off in the settings (group Giám sát / observability): `fetch`, `queue`, `workers`, `politeness`, `feed`, `host`, `quality` and `browser`. A switched-off family publishes nothing.
+
+Every `crawl_fetch` log record carries `request_id` (one per fetch, shared by its attempts), `source_slug`, `kind`, `lane`, `node`, `attempt` (number of attempts), `method`, `duration_ms`, `outcome` (`ok` or `error`), `error_code` and `queue_row_id`. Page bodies are never logged and addresses are sanitized.

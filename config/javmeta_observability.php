@@ -15,4 +15,15 @@ return [
     'egress_probe_timeout_seconds' => 5,
     'egress_changes_stream' => 'xcrawler_logs',
     'record_egress_ip' => true,
+    /** Metric families published by obs:publish-metrics; each can be switched off in the settings. */
+    'families' => [
+        'fetch' => true,
+        'queue' => true,
+        'workers' => true,
+        'politeness' => true,
+        'feed' => true,
+        'host' => true,
+        'quality' => true,
+        'browser' => true,
+    ],
 ];

@@ -16,6 +16,7 @@ use App\Models\ReviewFlag;
 use App\Models\Source;
 use App\Observability\OpenObserveClient;
 use App\Enums\CrawlErrorCode;
+use App\Observability\MetricFamilies;
 use App\Observability\MetricStreams;
 use App\Observability\NotificationMetrics;
 use App\Observability\NormalizationRejectionMetrics;
@@ -33,6 +34,7 @@ use App\Services\Crawl\SourceGapPolicy;
 use App\Services\Crawl\SourceThrottle;
 use App\Services\Crawl\SourceCircuitBreaker;
 use App\Services\Health\CrawlDispatchHeartbeat;
+use App\Services\Observability\FleetMetrics;
 use App\Services\Search\ElasticsearchHttpClient;
 use App\Services\Search\ElasticsearchRequestHealth;
 use App\Services\Health\SourceScheduleFreshness;
@@ -98,29 +100,33 @@ final class PublishMetricsCommand extends Command
             return self::SUCCESS;
         }
 
+        $fleet = app(FleetMetrics::class);
         $points = array_merge(
-            $this->sourceMetrics($sourceFreshness, $gapPolicy, $throttle),
-            $this->queueMetrics(),
-            $this->coverageMetrics(),
-            $feedPoolDiagnostics->metricPointsForMinute(CarbonImmutable::now()->startOfMinute()->subMinute()),
-            $this->crawlDispatchMetrics($dispatchHeartbeat),
-            $this->crawlEventMetrics(),
-            $this->fetchMethodMetrics($fetchMethodPlan),
-            $this->clientAbortMetrics(),
-            $this->browserHousekeepingMetrics(),
-            $this->fetchEgressMetrics(),
-            $this->nodeEgressMetrics($egressProbe),
-            $this->browserEgressMetrics($egressProbe),
+            MetricFamilies::when('politeness', fn(): array => array_merge($this->sourceMetrics($sourceFreshness, $gapPolicy, $throttle), $fleet->politeness())),
+            MetricFamilies::when('queue', fn(): array => array_merge(
+                $this->queueMetrics(),
+                $this->coverageMetrics(),
+                $this->crawlDispatchMetrics($dispatchHeartbeat),
+                $this->crawlEventMetrics(),
+                $fleet->queue(),
+            )),
+            MetricFamilies::when('feed', static fn(): array => $feedPoolDiagnostics->metricPointsForMinute(CarbonImmutable::now()->startOfMinute()->subMinute())),
+            MetricFamilies::when('fetch', fn(): array => array_merge(
+                $this->fetchMethodMetrics($fetchMethodPlan),
+                $this->clientAbortMetrics(),
+                $this->fetchEgressMetrics(),
+                $fleet->fetch(),
+            )),
+            MetricFamilies::when('host', fn(): array => array_merge($this->nodeEgressMetrics($egressProbe), $fleet->host())),
+            MetricFamilies::when('browser', fn(): array => array_merge($this->browserEgressMetrics($egressProbe), $this->browserHousekeepingMetrics())),
             $this->apiMetrics(),
-            $this->qualityMetrics(),
-            $this->crawlRunMetrics(),
-            $this->catalogMetrics(),
+            MetricFamilies::when('quality', fn(): array => array_merge($this->qualityMetrics(), $this->crawlRunMetrics(), $this->catalogMetrics(), $fleet->quality())),
             $this->failedJobMetrics(),
             $this->postgresCapacityMetrics(),
             $this->postgresConnectionBudgetMetrics($workerLayout, $connectionBudget),
             $this->alertMetricPoints($alertMetrics),
-            $this->horizonWorkerMetrics(),
-            $this->nodeMetrics($nodeSamples, $sampleAggregator),
+            MetricFamilies::when('workers', fn(): array => array_merge($this->horizonWorkerMetrics(), $fleet->workers())),
+            MetricFamilies::when('host', fn(): array => $this->nodeMetrics($nodeSamples, $sampleAggregator)),
             $reportMetrics->points(),
             [[
                 'name' => MetricStreams::NAMES['mongo_archive_write_failures'],
@@ -181,7 +187,7 @@ final class PublishMetricsCommand extends Command
                 'labels' => $labels,
             ];
             $age = $source->last_success_at !== null
-                ? max(0, now()->diffInSeconds($source->last_success_at))
+                ? max(0, (int) CarbonImmutable::parse($source->last_success_at)->diffInSeconds(now()))
                 : -1;
             $points[] = [
                 'name' => MetricStreams::NAMES['source_last_success_age_seconds'],
@@ -339,7 +345,7 @@ final class PublishMetricsCommand extends Command
             ->value('claimed_at');
         $points[] = [
             'name' => MetricStreams::NAMES['crawl_queue_claimed_age_seconds'],
-            'value' => $oldestClaimed !== null ? max(0, (int) now()->diffInSeconds($oldestClaimed)) : -1,
+            'value' => $oldestClaimed !== null ? max(0, (int) CarbonImmutable::parse($oldestClaimed)->diffInSeconds(now())) : -1,
         ];
 
         $avgAttempts = app(ObservabilityServiceRepository::class)->modelQuery(CrawlQueue::class)

@@ -67,7 +67,7 @@ final class ObservabilityEmitter
 
     /**
      * @param  list<array<string, mixed>>  $attempts  crawlerx fetch attempts (method, elapsed_ms, status, challenge, ok)
-     * @param  array{url?: ?string, error_message?: ?string, retryable?: bool, retry_after_seconds?: ?int, queue_row_id?: ?int, crawlerx_version?: ?string}  $context
+     * @param  array{url?: ?string, error_message?: ?string, retryable?: bool, retry_after_seconds?: ?int, queue_row_id?: ?int, crawlerx_version?: ?string, request_id?: ?string, lane?: ?string}  $context
      */
     public function emitFetch(string $sourceSlug, string $crawlType, bool $ok, int $durationMs, ?string $errorCode = null, array $attempts = [], array $context = []): void
     {
@@ -94,6 +94,13 @@ final class ObservabilityEmitter
             'http_status' => is_int($used['status'] ?? null) ? $used['status'] : null,
             'method' => is_string($used['method'] ?? null) ? $used['method'] : null,
             'queue_row_id' => $context['queue_row_id'] ?? null,
+            // Structured fields that trace one request across the fetch, the attempts and the queue row.
+            'request_id' => is_string($context['request_id'] ?? null) && $context['request_id'] !== '' ? $context['request_id'] : TraceContext::newTraceId(),
+            'kind' => $crawlType,
+            'lane' => is_string($context['lane'] ?? null) ? $context['lane'] : null,
+            'node' => (string) gethostname(),
+            'attempt' => count($attempts),
+            'outcome' => $ok ? 'ok' : 'error',
             'crawlerx_version' => $context['crawlerx_version'] ?? null,
             'attempt_count' => count($attempts),
             'attempts' => array_map(static fn(array $attempt): array => [

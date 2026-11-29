@@ -655,6 +655,38 @@ return [
             'label' => 'Ngưỡng cảnh báo bộ nhớ Playwright (MB)',
             'description' => 'Ghi sự kiện khi bộ nhớ RSS của Playwright vượt mức này. 0 là tắt.',
         ],
+        'observability__family_fetch' => [
+            'label' => 'Gửi chỉ số tải trang',
+            'description' => 'Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.',
+        ],
+        'observability__family_queue' => [
+            'label' => 'Gửi chỉ số hàng đợi',
+            'description' => 'Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.',
+        ],
+        'observability__family_workers' => [
+            'label' => 'Gửi chỉ số worker',
+            'description' => 'Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.',
+        ],
+        'observability__family_politeness' => [
+            'label' => 'Gửi chỉ số độ lịch sự theo nguồn',
+            'description' => 'Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.',
+        ],
+        'observability__family_feed' => [
+            'label' => 'Gửi chỉ số feed pool',
+            'description' => 'Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.',
+        ],
+        'observability__family_host' => [
+            'label' => 'Gửi chỉ số máy chủ và bản triển khai',
+            'description' => 'Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.',
+        ],
+        'observability__family_quality' => [
+            'label' => 'Gửi chỉ số chất lượng dữ liệu và định danh',
+            'description' => 'Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.',
+        ],
+        'observability__family_browser' => [
+            'label' => 'Gửi chỉ số dịch vụ trình duyệt',
+            'description' => 'Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.',
+        ],
         'alerts__backlog_age_max_minutes' => [
             'label' => 'Việc đến hạn chờ quá lâu (phút)',
             'description' => 'Cảnh báo khi việc đến hạn cũ nhất của một nguồn đang bật đã chờ lâu hơn mức này. 0 là tắt.',

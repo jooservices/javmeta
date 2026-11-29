@@ -104,11 +104,14 @@ class CrawlerxClient
         };
         $profile = (array) config('javmeta_queues.retry.fetch_profile', []);
 
-        return $this->fetch($row->source_slug, $row->url, $type, $profile);
+        return $this->fetch($row->source_slug, $row->url, $type, $profile, ['queue_row_id' => $row->id, 'lane' => $row->claimed_lane]);
     }
 
-    /** @param array<string, mixed> $retryProfile */
-    private function fetch(string $sourceSlug, string $url, CrawlType $type, array $retryProfile = []): CrawlerxFetchResult
+    /**
+     * @param array<string, mixed> $retryProfile
+     * @param array<string, mixed> $trace queue_row_id and lane of the row being fetched, for the structured log
+     */
+    private function fetch(string $sourceSlug, string $url, CrawlType $type, array $retryProfile = [], array $trace = []): CrawlerxFetchResult
     {
         $started = hrtime(true);
         $useProfile = $retryProfile !== [];
@@ -138,6 +141,7 @@ class CrawlerxClient
             $result->errorCode,
             $result->attempts,
             [
+                ...$trace,
                 'url' => $url,
                 'error_message' => $result->errorMessage,
                 'retryable' => $result->retryable,
