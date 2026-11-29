@@ -19,7 +19,10 @@ use Throwable;
  */
 final class BrowserHousekeeping
 {
+    /** Bounds the successful destructions and, separately, the destroy requests sent, failed ones included. */
     public const MAX_DESTROYED_PER_RUN = 50;
+    /** Seconds after which no further destroy request is sent in one run; the rest waits for the next run. */
+    public const TIME_BUDGET_SECONDS = 60;
 
     private const SNAPSHOT_KEY = 'browser_housekeeping.snapshot';
     private const SEEN_KEY = 'browser_housekeeping.seen';
@@ -79,13 +82,16 @@ final class BrowserHousekeeping
 
         $maxAge = max(1, (int) config('javmeta_browser.session_max_age_minutes', 10)) * 60;
         $destroyed = 0;
+        $attempts = 0;
+        $deadline = microtime(true) + self::TIME_BUDGET_SECONDS;
         foreach ($seen as $id => $firstSeen) {
-            if ($destroyed >= self::MAX_DESTROYED_PER_RUN) {
+            if ($destroyed >= self::MAX_DESTROYED_PER_RUN || $attempts >= self::MAX_DESTROYED_PER_RUN || microtime(true) >= $deadline) {
                 break;
             }
             if ($now - $firstSeen < $maxAge) {
                 continue;
             }
+            $attempts++;
             if (($this->flare($url, ['cmd' => 'sessions.destroy', 'session' => (string) $id])['status'] ?? null) === 'ok') {
                 unset($seen[$id]);
                 $destroyed++;
@@ -145,14 +151,27 @@ final class BrowserHousekeeping
             'playwright_rss_mb' => (int) config('javmeta_browser.alert_playwright_rss_mb', 1500),
         ];
         $previous = Cache::get(self::BREACH_KEY, []);
+        $previous = is_array($previous) ? $previous : [];
         $breaches = [];
         foreach ($limits as $metric => $threshold) {
             $value = $snapshot[$metric];
-            if ($threshold <= 0 || $value === null || $value <= $threshold) {
+            $wasBreached = in_array($metric, $previous, true);
+            if ($threshold <= 0) {
+                continue;
+            }
+            if ($value === null) {
+                // An unreadable figure proves neither a breach nor a recovery: keep what was known.
+                if ($wasBreached) {
+                    $breaches[] = $metric;
+                }
+
+                continue;
+            }
+            if ($value <= $threshold) {
                 continue;
             }
             $breaches[] = $metric;
-            if (! in_array($metric, is_array($previous) ? $previous : [], true)) {
+            if (! $wasBreached) {
                 Event::dispatch(new CrawlIncidentOccurred('browser', CrawlEvent::KIND_BROWSER_THRESHOLD, null, [
                     'metric' => $metric,
                     'value' => $value,

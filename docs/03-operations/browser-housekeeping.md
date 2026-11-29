@@ -19,7 +19,7 @@ Settings that break the rule are refused when saved, and a guard test checks the
 
 `php artisan crawler:browser-housekeeping` runs every 5 minutes (scheduler, no overlap). It is a no-op when `crawl.browser_housekeeping_enabled` is off or no browser service URL is configured.
 
-- **FlareSolverr sessions.** It lists the open sessions and destroys those older than `browser.session_max_age_minutes` (default 10), at most 50 per run. FlareSolverr does not report a session's creation time, so the age counts from the first run that saw the session; the error is at most one run interval. If FlareSolverr cannot be reached nothing is destroyed and the figures are reported as unknown.
+- **FlareSolverr sessions.** It lists the open sessions and destroys those older than `browser.session_max_age_minutes` (default 10), at most 50 destroy requests per run (failed ones count) and 60 seconds of work; sessions not reached wait for the next run. FlareSolverr does not report a session's creation time, so the age counts from the first run that saw the session. While runs are uninterrupted the error is at most one run interval; a session that already existed before the first successful run, or was created while runs were not happening, can be older than recorded. If FlareSolverr cannot be reached nothing is destroyed and the figures are reported as unknown.
 - **Playwright status.** It reads `GET <playwright_url>/health` and keeps the queue length, the active calls and the RSS memory.
 - **Events.** When a figure crosses its threshold the command writes one crawl event of kind `browser_threshold` (source `browser`, detail `metric`, `value`, `threshold`). It writes it once per breach and again only after the figure has recovered. A threshold of 0 turns that check off.
 

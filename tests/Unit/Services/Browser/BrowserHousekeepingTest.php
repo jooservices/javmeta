@@ -114,6 +114,52 @@ final class BrowserHousekeepingTest extends TestCase
         Carbon::setTestNow();
     }
 
+    public function test_failed_destroy_requests_are_bounded_too(): void
+    {
+        Carbon::setTestNow('2026-11-29 10:00:00');
+        $sessions = array_map(static fn(int $i): string => "s{$i}", range(1, 120));
+        $destroyCalls = 0;
+        Http::fake([
+            'flare.test/*' => static function (Request $request) use (&$sessions, &$destroyCalls) {
+                if (($request['cmd'] ?? '') === 'sessions.list') {
+                    return Http::response(['status' => 'ok', 'sessions' => $sessions]);
+                }
+                $destroyCalls++;
+
+                return Http::response(['status' => 'error'], 500);
+            },
+            'pw.test/health' => Http::response(['queued' => 0, 'in_flight' => 0, 'rss_mb' => 1]),
+        ]);
+        config()->set('javmeta_browser.alert_sessions_open', 0);
+        $housekeeping = app(BrowserHousekeeping::class);
+        $housekeeping->run();
+
+        Carbon::setTestNow('2026-11-29 10:11:00');
+        $snapshot = $housekeeping->run();
+
+        self::assertSame(BrowserHousekeeping::MAX_DESTROYED_PER_RUN, $destroyCalls);
+        self::assertSame(0, $snapshot['sessions_destroyed']);
+        self::assertSame(120, $snapshot['sessions_open']);
+        Carbon::setTestNow();
+    }
+
+    public function test_an_unreadable_figure_keeps_the_breach_state_so_the_event_does_not_repeat(): void
+    {
+        $sessions = [];
+        $health = ['queued' => 60];
+        $this->fakeServices($sessions, $health);
+        $housekeeping = app(BrowserHousekeeping::class);
+        $housekeeping->run();
+
+        $health = ['queued' => 'unreadable'];
+        self::assertNull($housekeeping->run()['playwright_queued']);
+
+        $health = ['queued' => 60];
+        $housekeeping->run();
+
+        Event::assertDispatchedTimes(CrawlIncidentOccurred::class, 1);
+    }
+
     public function test_it_records_the_playwright_status(): void
     {
         $sessions = [];
