@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# NODE_ROLE_CHANGED is read by install-node.sh after sourcing this file.
+# shellcheck disable=SC2034
 # Render only known placeholders, without eval or sed replacement interpretation.
 render_node_template() {
   local source_file="$1" destination="$2" key value content
@@ -34,10 +36,10 @@ sync_node_units() (
       destination="$unit_dir/$prefix-$unit_name"
       if [[ -e "$destination" ]]; then
         [[ ! -L "$destination" && -f "$destination" ]] || { printf 'Refusing to remove non-regular unit: %s\n' "$destination" >&2; return 1; }
-        grep -Fxq 'Description=XCrawler scheduler' "$destination" && grep -Fq 'artisan schedule:work' "$destination" || {
+        if ! grep -Fxq 'Description=XCrawler scheduler' "$destination" || ! grep -Fq 'artisan schedule:work' "$destination"; then
           printf 'Refusing to remove an unmanaged scheduler unit: %s\n' "$destination" >&2
           return 1
-        }
+        fi
         printf 'REMOVE: %s (scheduler is only installed on primary nodes)\n' "$destination"
         diff -u --label "$destination" --label /dev/null "$destination" /dev/null || true
         if [[ "$mode" == apply ]]; then

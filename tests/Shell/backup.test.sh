@@ -83,12 +83,12 @@ chmod 0755 "${auth_bin}/curl"
 (
   # shellcheck source=deploy/backup/common.sh
   source "${REPO_ROOT}/deploy/backup/common.sh"
-  export PATH="${auth_bin}:${PATH}" ELASTICSEARCH_HOST='http://127.0.0.1:19200' ELASTICSEARCH_USERNAME='es-user' ELASTICSEARCH_PASSWORD='es-secret-value'
-  elasticsearch_request GET /_cluster/health >/dev/null
+  PATH="${auth_bin}:${PATH}" ELASTICSEARCH_HOST='http://127.0.0.1:19200' ELASTICSEARCH_USERNAME='es-user' ELASTICSEARCH_PASSWORD='es-secret-value' \
+    elasticsearch_request GET /_cluster/health >/dev/null
   grep -q 'user = "es-user:es-secret-value"' "${TEST_TMP}/curl-config" || fail_test 'Elasticsearch username and password were not sent.'
   grep -q 'es-secret-value' "${TEST_TMP}/curl-args" && fail_test 'The Elasticsearch password reached the curl command line.'
-  unset ELASTICSEARCH_USERNAME ELASTICSEARCH_PASSWORD
-  ELASTICSEARCH_API_KEY='api-key-value' elasticsearch_request GET /_cluster/health >/dev/null
+  PATH="${auth_bin}:${PATH}" ELASTICSEARCH_HOST='http://127.0.0.1:19200' ELASTICSEARCH_API_KEY='api-key-value' \
+    elasticsearch_request GET /_cluster/health >/dev/null
   grep -q 'Authorization: ApiKey api-key-value' "${TEST_TMP}/curl-config" || fail_test 'The Elasticsearch API key was not sent.'
 )
 

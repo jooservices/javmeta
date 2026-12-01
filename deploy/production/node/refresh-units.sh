@@ -5,15 +5,15 @@ set +x
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)"
 manifest="$root/deploy/manifest.json"
-mode=apply
+refresh_mode=apply
 case "${1:-}" in
   '') ;;
-  --dry-run) mode=dry-run ;;
+  --dry-run) refresh_mode=dry-run ;;
   *) printf 'Usage: %s [--dry-run]\n' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
 esac
 
 command -v jq >/dev/null || { echo 'Install jq before refreshing units.' >&2; exit 1; }
-if [[ "$mode" == apply && "$EUID" != 0 ]]; then
+if [[ "$refresh_mode" == apply && "$EUID" != 0 ]]; then
   echo 'Run unit refresh as root.' >&2
   exit 1
 fi
@@ -33,4 +33,4 @@ sync_node_units \
   "$(node_value unit_dir)" \
   "$NODE_ROLE" \
   "$UNIT_PREFIX" \
-  "$mode"
+  "$refresh_mode"
