@@ -4,6 +4,16 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [1.2.1] - 2026-12-08
+
+### Fixed
+
+- Recording a view of a movie whose code is longer than 64 characters no longer ends in a server error: the view counter held 64 characters while about 5,500 movies (the JavBTC, TokyoHot, FFJav and 141JAV movies with a derived code `SITE-DERIVED-<sha256>` of 78 to 81 characters) have longer codes, so their views were never counted (JOOXCR-733).
+
+### Database migrations
+
+One migration, `2026_12_08_000001_widen_movie_view_count_code`: it widens `movie_view_counts.code` from varchar(64) to text, the type `movie_codes.code` already has. It is backward compatible and needs no table rewrite (measured: 33 ms for 20,000 rows on PostgreSQL 18), so rolling back to v1.2.0 needs no database change and the column is never narrowed again.
+
 ## [1.2.0] - 2026-11-28
 
 ### Added
