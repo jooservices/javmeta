@@ -107,8 +107,11 @@ final class AlertSnapshotReaderTest extends IntegrationTestCase
 
             $plan = DB::select('EXPLAIN (FORMAT JSON) ' . $querySql, $queryBindings);
             $planTree = json_decode((string) $plan[0]->{'QUERY PLAN'}, true, 512, JSON_THROW_ON_ERROR)[0]['Plan'];
-            self::assertStringContainsString('crawl_fetch_attempts_kind_started_idx', json_encode($planTree, JSON_THROW_ON_ERROR));
-            self::assertStringContainsString('Bitmap Index Scan', json_encode($planTree, JSON_THROW_ON_ERROR));
+            // The planner may pick the (kind, started_at) or the (started_at) index depending on the statistics;
+            // what matters is that the 2-hour window is read through an index and never by scanning the table.
+            $encodedPlan = json_encode($planTree, JSON_THROW_ON_ERROR);
+            self::assertMatchesRegularExpression('/"Node Type":"(Index Scan|Index Only Scan|Bitmap Index Scan)"/', $encodedPlan);
+            self::assertStringNotContainsString('"Node Type":"Seq Scan"', $encodedPlan);
         } finally {
             DB::rollBack();
         }
