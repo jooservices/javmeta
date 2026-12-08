@@ -115,6 +115,8 @@ final class MetricStreams
         'feed_run_ms' => self::PREFIX . 'feed_run_ms',
         'feed_claim_rows_examined_1m' => self::PREFIX . 'feed_claim_rows_examined_1m',
         'alert_firing' => self::PREFIX . 'alert_firing',
+        'entity_success_ratio' => self::PREFIX . 'entity_success_ratio',
+        'entity_blocked_ratio' => self::PREFIX . 'entity_blocked_ratio',
         'alert_event_count' => self::PREFIX . 'alert_event_count',
         'notification_sent_total' => self::PREFIX . 'notification_sent_total',
         'notifications_sent_total' => self::PREFIX . 'notifications_sent_total',

@@ -254,9 +254,9 @@ final class AlertEvaluationService
         if (in_array($rule, ['success_rate', 'success_rate_critical', 'blocked_ratio'], true)) {
             return true;
         }
-        foreach (['source_success_rate:', 'backlog_growth:'] as $prefix) {
+        foreach (['source_success_rate:', 'backlog_growth:', 'success_rate:', 'blocked_ratio:'] as $prefix) {
             if (str_starts_with($rule, $prefix)) {
-                return in_array(substr($rule, strlen($prefix)), $snapshot['enabled_sources'], true);
+                return str_starts_with($prefix, 'success_rate:') || str_starts_with($prefix, 'blocked_ratio:') ? (bool) config('javmeta_alerts.entity_rules_enabled', true) : in_array(substr($rule, strlen($prefix)), $snapshot['enabled_sources'], true);
             }
         }
 
@@ -303,6 +303,10 @@ final class AlertEvaluationService
             'value' => $condition['value'],
             'threshold' => $condition['threshold'],
         ];
+        if (str_starts_with($rule, 'success_rate:') || str_starts_with($rule, 'blocked_ratio:')) {
+            $context['notification_digest'] = true;
+            $context['policy_prepared'] = $resolved;
+        }
         $key = $this->messages->templateKey($rule);
         if ($key === null) {
             return ['subject' => '', 'body' => '', 'context' => $context];

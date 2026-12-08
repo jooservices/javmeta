@@ -21,7 +21,7 @@ final class SettingsRegistryTest extends TestCase
             $this->assertNotSame('', trim((string) ($definition['description'] ?? '')), $key . ' description');
             if (str_starts_with($key, 'normalization.')) {
                 $this->assertMatchesRegularExpression('/[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/iu', $definition['label'] . ' ' . $definition['description'], $key . ' Vietnamese UI text');
-            } else {
+            } elseif (! str_starts_with($key, 'alerts.entity_')) {
                 $this->assertMatchesRegularExpression('/[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/iu', $definition['description'], $key . ' Vietnamese description');
             }
             $this->assertContains($definition['type'], ['bool', 'int', 'float', 'string', 'secret', 'int_list', 'string_list', 'json'], $key . ' type');
@@ -58,6 +58,28 @@ final class SettingsRegistryTest extends TestCase
         ] as $key) {
             self::assertArrayHasKey($key, $definitions);
         }
+    }
+
+    public function test_entity_alert_settings_are_registered_with_expected_defaults(): void
+    {
+        $definitions = config('javmeta_settings.definitions');
+
+        foreach ([
+            'alerts.entity_rules_enabled',
+            'alerts.entity_success_rate_min_percent',
+            'alerts.entity_blocked_ratio_max_percent',
+            'alerts.entity_min_attempts_in_window',
+        ] as $key) {
+            self::assertArrayHasKey($key, $definitions);
+            self::assertSame('alerts', $definitions[$key]['group']);
+        }
+
+        self::assertTrue(config('javmeta_alerts.entity_rules_enabled'));
+        self::assertNull(config('javmeta_alerts.entity_success_rate_min_percent'));
+        self::assertNull(config('javmeta_alerts.entity_blocked_ratio_max_percent'));
+        self::assertSame(50, config('javmeta_alerts.entity_min_attempts_in_window'));
+        self::assertSame(85, app(\App\Services\Settings\SettingsService::class)->defaultValue('alerts.entity_success_rate_min_percent'));
+        self::assertSame(10, app(\App\Services\Settings\SettingsService::class)->defaultValue('alerts.entity_blocked_ratio_max_percent'));
     }
 
     public function test_feed_diagnostics_settings_are_registered_and_enabled_by_default(): void

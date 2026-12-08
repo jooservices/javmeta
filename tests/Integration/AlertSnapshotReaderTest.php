@@ -7,6 +7,8 @@ namespace Tests\Integration;
 use App\Services\Alerts\DatabaseAlertSnapshotReader;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Database\Events\QueryExecuted;
+use App\Repositories\AlertSnapshotServiceRepository;
 
 final class AlertSnapshotReaderTest extends IntegrationTestCase
 {
@@ -66,5 +68,49 @@ final class AlertSnapshotReaderTest extends IntegrationTestCase
         self::assertSame(['alert-source' => 1], $snapshot['due_by_source']);
         self::assertTrue($snapshot['has_due_work']);
         self::assertNotNull($snapshot['postgres_connections']);
+    }
+
+    public function test_entity_attempt_query_uses_an_index_and_stays_under_200_milliseconds_at_production_size(): void
+    {
+        self::assertSame('pgsql', DB::connection()->getDriverName());
+        DB::beginTransaction();
+        try {
+            DB::statement(<<<'SQL'
+                INSERT INTO crawl_fetch_attempts (created_at, source_slug, url_hash, method, started_at, duration_ms, http_status, outcome, kind)
+                SELECT CURRENT_TIMESTAMP, 'entity-alert-benchmark', md5(attempt_id::text), 'http',
+                       CURRENT_TIMESTAMP - ((400000 - attempt_id) * INTERVAL '1.108 seconds'), 1,
+                       CASE WHEN attempt_id % 20 = 0 THEN 403 ELSE 200 END,
+                       CASE WHEN attempt_id % 20 = 0 THEN 'error' ELSE 'ok' END,
+                       CASE WHEN attempt_id % 4 = 0 THEN 'listing'
+                            WHEN attempt_id % 4 = 1 THEN 'detail'
+                            WHEN attempt_id % 4 = 2 THEN 'performer_listing'
+                            ELSE 'performer_detail' END
+                FROM generate_series(1, 400000) AS attempt_id
+                SQL);
+            DB::statement('ANALYZE crawl_fetch_attempts');
+
+            $querySql = null;
+            $queryBindings = [];
+            DB::listen(static function (QueryExecuted $query) use (&$querySql, &$queryBindings): void {
+                $querySql = $query->sql;
+                $queryBindings = $query->bindings;
+            });
+            $now = CarbonImmutable::now();
+            $started = hrtime(true);
+            $counts = app(AlertSnapshotServiceRepository::class)->attemptsByEntity($now->subHours(2), $now);
+            $elapsedMilliseconds = (hrtime(true) - $started) / 1_000_000;
+
+            self::assertNotNull($querySql);
+            self::assertGreaterThan(6000, array_sum(array_column($counts, 'attempts')));
+            self::assertLessThan(7000, array_sum(array_column($counts, 'attempts')));
+            self::assertLessThan(200, $elapsedMilliseconds, 'Entity query exceeded 200 ms: ' . number_format($elapsedMilliseconds, 2) . ' ms');
+
+            $plan = DB::select('EXPLAIN (FORMAT JSON) ' . $querySql, $queryBindings);
+            $planTree = json_decode((string) $plan[0]->{'QUERY PLAN'}, true, 512, JSON_THROW_ON_ERROR)[0]['Plan'];
+            self::assertStringContainsString('crawl_fetch_attempts_kind_started_idx', json_encode($planTree, JSON_THROW_ON_ERROR));
+            self::assertStringContainsString('Bitmap Index Scan', json_encode($planTree, JSON_THROW_ON_ERROR));
+        } finally {
+            DB::rollBack();
+        }
     }
 }

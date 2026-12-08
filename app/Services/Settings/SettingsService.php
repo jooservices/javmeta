@@ -433,7 +433,7 @@ final class SettingsService
     {
         $this->captureDefaults();
 
-        $value = self::$defaults[$key] ?? null;
+        $value = self::$defaults[$key] ?? $this->defaultFrom($key);
 
         // A legacy default may contain the same unsafe URL as the ignored database value.
         return $this->urlWarning($key, $this->definitions()[$key], $value) === null ? $value : '';
@@ -937,5 +937,12 @@ final class SettingsService
         $definition = $this->definitions()[$key] ?? throw new InvalidArgumentException("Unknown setting {$key}.");
 
         return $this->validate($key, $definition, $value);
+    }
+
+    private function defaultFrom(string $key): mixed
+    {
+        $source = $this->definitions()[$key]['default_from'] ?? null;
+
+        return is_string($source) ? $this->get($source) : null;
     }
 }

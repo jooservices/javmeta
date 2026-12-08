@@ -19,9 +19,13 @@ final class AlertRuleEvaluator
         }
 
         return match ($rule) {
-            'success_rate' => $this->globalRateMeasurement($snapshot, 'successes', 'success_rate_min_percent'),
+            'success_rate' => $source === null
+                ? $this->globalRateMeasurement($snapshot, 'successes', 'success_rate_min_percent')
+                : $this->entityRateMeasurement($source, 'successes', true, $snapshot),
             'success_rate_critical' => $this->globalRateMeasurement($snapshot, 'successes', 'success_rate_critical_percent'),
-            'blocked_ratio' => $this->globalRateMeasurement($snapshot, 'blocked', 'blocked_ratio_max_percent'),
+            'blocked_ratio' => $source === null
+                ? $this->globalRateMeasurement($snapshot, 'blocked', 'blocked_ratio_max_percent')
+                : $this->entityRateMeasurement($source, 'blocked', false, $snapshot),
             'source_success_rate' => $this->sourceRateMeasurement($source, $snapshot),
             'postgres_connections' => $snapshot['postgres_connections'] === null ? null : [
                 'value' => $snapshot['postgres_connections'],
@@ -73,10 +77,42 @@ final class AlertRuleEvaluator
         }
 
         $this->sourceSuccessRules($snapshot, $minimumAttempts, $successThreshold, $rules);
+        $this->entityRules($snapshot, $rules);
         $this->capacityRules($snapshot, $rules);
         $this->backlogRules($snapshot, $rules);
 
         return $rules;
+    }
+
+    /** @param AlertSnapshot $snapshot
+     *  @param array<string, array{severity: string, value: float|int, threshold: float|int, context: array<string, mixed>}> $rules
+     */
+    private function entityRules(array $snapshot, array &$rules): void
+    {
+        if (! (bool) config('javmeta_alerts.entity_rules_enabled', true)) {
+            return;
+        }
+
+        $minimumAttempts = max(1, (int) config('javmeta_alerts.entity_min_attempts_in_window', 50));
+        $successThreshold = (float) (config('javmeta_alerts.entity_success_rate_min_percent') ?? config('javmeta_alerts.success_rate_min_percent', 85));
+        $blockedThreshold = (float) (config('javmeta_alerts.entity_blocked_ratio_max_percent') ?? config('javmeta_alerts.blocked_ratio_max_percent', 10));
+        foreach (['movies', 'performers'] as $entity) {
+            $stats = $snapshot['attempts_by_entity'][$entity] ?? null;
+            if ($stats === null || $stats['attempts'] < $minimumAttempts) {
+                continue;
+            }
+
+            $context = ['entity' => $entity, 'attempts' => $stats['attempts'], 'window_minutes' => max(1, (int) config('javmeta_alerts.window_minutes', 15))];
+            $successRate = $this->percentage($stats['successes'], $stats['attempts']);
+            if ($successRate < $successThreshold) {
+                $rules['success_rate:' . $entity] = $this->condition($successRate, $successThreshold, $context);
+            }
+
+            $blockedRate = $this->percentage($stats['blocked'], $stats['attempts']);
+            if ($blockedRate > $blockedThreshold) {
+                $rules['blocked_ratio:' . $entity] = $this->condition($blockedRate, $blockedThreshold, $context);
+            }
+        }
     }
 
     /**
@@ -257,6 +293,31 @@ final class AlertRuleEvaluator
                 'window_minutes' => max(1, (int) config('javmeta_alerts.window_minutes', 15)),
                 'attempts' => $stats['attempts'],
             ],
+        ];
+    }
+
+    /** @param AlertSnapshot $snapshot
+     *  @return array{value: float, threshold: float, context: array<string, mixed>}|null
+     */
+    private function entityRateMeasurement(string $entity, string $numerator, bool $success, array $snapshot): ?array
+    {
+        if (! (bool) config('javmeta_alerts.entity_rules_enabled', true) || ! in_array($entity, ['movies', 'performers'], true)) {
+            return null;
+        }
+        $stats = $snapshot['attempts_by_entity'][$entity] ?? null;
+        $minimum = max(1, (int) config('javmeta_alerts.entity_min_attempts_in_window', 50));
+        if ($stats === null || $stats['attempts'] < $minimum) {
+            return null;
+        }
+
+        $threshold = $success
+            ? (float) (config('javmeta_alerts.entity_success_rate_min_percent') ?? config('javmeta_alerts.success_rate_min_percent', 85))
+            : (float) (config('javmeta_alerts.entity_blocked_ratio_max_percent') ?? config('javmeta_alerts.blocked_ratio_max_percent', 10));
+
+        return [
+            'value' => $this->percentage($stats[$numerator], $stats['attempts']),
+            'threshold' => $threshold,
+            'context' => ['entity' => $entity, 'attempts' => $stats['attempts'], 'window_minutes' => max(1, (int) config('javmeta_alerts.window_minutes', 15))],
         ];
     }
 

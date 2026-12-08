@@ -17,6 +17,8 @@ final class AlertTemplateValues
         $window = max(1, (int) ($context['window_minutes'] ?? config('javmeta_alerts.window_minutes', 15)));
 
         return match (true) {
+            str_starts_with($rule, 'success_rate:') => $this->entitySuccessRate($condition, $context, $window),
+            str_starts_with($rule, 'blocked_ratio:') => $this->entityBlockedRatio($condition, $context, $window),
             $rule === 'success_rate_critical' => $this->criticalSuccessRate($condition, $window),
             $rule === 'success_rate' => $this->successRate($condition, $context, $window),
             $rule === 'blocked_ratio' => $this->blockedRatio($condition, $context, $window),
@@ -27,6 +29,34 @@ final class AlertTemplateValues
             str_starts_with($rule, 'backlog_growth:') => $this->backlogGrowth($rule, $condition, $context),
             default => [],
         };
+    }
+
+    /** @param array{severity: string, value: float|int, threshold: float|int, context: array<string, mixed>} $condition
+     *  @param array<string, mixed> $context
+     *  @return array<string, int|float|string>
+     */
+    private function entitySuccessRate(array $condition, array $context, int $window): array
+    {
+        return [
+            'success_rate' => $condition['value'],
+            'minimum_rate' => $condition['threshold'],
+            'window_minutes' => $window,
+            'attempts' => $context['attempts'] ?? '',
+        ];
+    }
+
+    /** @param array{severity: string, value: float|int, threshold: float|int, context: array<string, mixed>} $condition
+     *  @param array<string, mixed> $context
+     *  @return array<string, int|float|string>
+     */
+    private function entityBlockedRatio(array $condition, array $context, int $window): array
+    {
+        return [
+            'blocked_ratio' => $condition['value'],
+            'maximum_ratio' => $condition['threshold'],
+            'window_minutes' => $window,
+            'attempts' => $context['attempts'] ?? '',
+        ];
     }
 
     /**

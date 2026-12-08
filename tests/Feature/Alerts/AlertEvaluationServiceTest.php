@@ -57,6 +57,10 @@ final class AlertEvaluationServiceTest extends TestCase
             'javmeta_alerts.success_rate_critical_percent' => 70,
             'javmeta_alerts.blocked_ratio_max_percent' => 10,
             'javmeta_alerts.min_attempts_in_window' => 100,
+            'javmeta_alerts.entity_rules_enabled' => true,
+            'javmeta_alerts.entity_success_rate_min_percent' => 85,
+            'javmeta_alerts.entity_blocked_ratio_max_percent' => 10,
+            'javmeta_alerts.entity_min_attempts_in_window' => 50,
             'javmeta_alerts.pg_connections_max' => 45,
             'javmeta_alerts.dispatch_age_max_seconds' => 60,
             'javmeta_alerts.backlog_age_max_minutes' => 1440,
@@ -150,6 +154,48 @@ final class AlertEvaluationServiceTest extends TestCase
 
         self::assertSame([], $this->sent);
         self::assertDatabaseCount('alert_events', 0);
+    }
+
+    public function test_entity_warning_names_the_entity_and_sends_a_matching_recovery(): void
+    {
+        $this->useSnapshot($this->snapshot(2000, 1800, ['attempts_by_entity' => [
+            'movies' => ['attempts' => 1000, 'successes' => 905, 'blocked' => 0],
+            'performers' => ['attempts' => 1000, 'successes' => 844, 'blocked' => 0],
+        ]]));
+
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        self::assertCount(1, $this->sent);
+        self::assertStringContainsString('WARNING', $this->sent[0][0]);
+        self::assertStringContainsString('Performer', $this->sent[0][0]);
+        self::assertStringContainsString('84.4%', $this->sent[0][1]);
+        self::assertSame('crawl.success_rate_low.performers', $this->sent[0][2]['template_key']);
+        self::assertSame('warning', AlertEvent::query()->where('rule', 'success_rate:performers')->value('severity'));
+        self::assertDatabaseMissing('alert_events', ['rule' => 'success_rate:movies']);
+
+        $this->travel(30)->minutes();
+        $this->useSnapshot($this->snapshot(2000, 1800, ['attempts_by_entity' => [
+            'movies' => ['attempts' => 1000, 'successes' => 905, 'blocked' => 0],
+            'performers' => ['attempts' => 1000, 'successes' => 900, 'blocked' => 0],
+        ]]));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        self::assertCount(2, $this->sent);
+        self::assertStringContainsString('RESOLVED', $this->sent[1][0]);
+        self::assertStringContainsString('Back to normal.', $this->sent[1][1]);
+        self::assertSame('resolved', $this->sent[1][2]['alert_state']);
+    }
+
+    public function test_entity_rule_does_not_open_an_event_below_its_sample_minimum(): void
+    {
+        $this->useSnapshot($this->snapshot(2000, 1800, ['attempts_by_entity' => [
+            'performers' => ['attempts' => 49, 'successes' => 0, 'blocked' => 49],
+        ]]));
+
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        self::assertDatabaseMissing('alert_events', ['rule' => 'success_rate:performers']);
+        self::assertDatabaseMissing('alert_events', ['rule' => 'blocked_ratio:performers']);
     }
 
     public function test_critical_cooldown_stops_retries_and_recovery_targets_delivered_channels(): void
@@ -471,6 +517,7 @@ final class AlertEvaluationServiceTest extends TestCase
     {
         return [...[
             'attempts_by_source' => ['javdb' => ['attempts' => $attempts, 'successes' => $successes, 'blocked' => 0]],
+            'attempts_by_entity' => [],
             'enabled_sources' => ['javdb'],
             'due_by_source' => ['javdb' => 20],
             'oldest_due_age_by_source' => ['javdb' => 60],

@@ -55,6 +55,21 @@ final class AlertsCommandsTest extends TestCase
             ->assertSuccessful();
     }
 
+    public function test_alerts_list_includes_entity_rules(): void
+    {
+        AlertEvent::query()->create([
+            'rule' => 'success_rate:performers',
+            'severity' => 'warning',
+            'value' => 84.4,
+            'threshold' => 85,
+            'started_at' => now(),
+        ]);
+
+        $this->artisan('alerts:list')
+            ->expectsOutputToContain('success_rate:performers')
+            ->assertSuccessful();
+    }
+
     public function test_alerts_metrics_command_displays_exported_values_for_ssh_inspection(): void
     {
         $this->artisan('alerts:metrics')
