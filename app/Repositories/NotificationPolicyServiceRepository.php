@@ -47,6 +47,7 @@ final class NotificationPolicyServiceRepository extends EloquentRepository imple
             'first_seen_at' => $now,
             'last_seen_at' => $now,
             'last_sent_at' => null,
+            'warning_sent_at' => null,
             'critical_sent_at' => null,
             'escalated_at' => null,
             'resolved_at' => null,
@@ -72,6 +73,7 @@ final class NotificationPolicyServiceRepository extends EloquentRepository imple
         if ($current->resolved_at !== null) {
             $update += [
                 'first_seen_at' => $now,
+                'warning_sent_at' => null,
                 'critical_sent_at' => null,
                 'escalated_at' => null,
                 'resolved_at' => null,
@@ -118,6 +120,9 @@ final class NotificationPolicyServiceRepository extends EloquentRepository imple
     {
         $now = now();
         $update = ['last_sent_at' => $now, 'reserved_at' => null, 'reserved_tier' => null, 'updated_at' => $now];
+        if ($tier === 'warning' && ! $resolved) {
+            $update['warning_sent_at'] = $now;
+        }
         if ($tier === 'critical' && ! $resolved) {
             $update['critical_sent_at'] = $now;
             $update['escalated_at'] = $now;

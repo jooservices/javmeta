@@ -110,10 +110,37 @@ final class AlertSnapshotReaderTest extends IntegrationTestCase
             // The planner may pick the (kind, started_at) or the (started_at) index depending on the statistics;
             // what matters is that the 2-hour window is read through an index and never by scanning the table.
             $encodedPlan = json_encode($planTree, JSON_THROW_ON_ERROR);
-            self::assertMatchesRegularExpression('/"Node Type":"(Index Scan|Index Only Scan|Bitmap Index Scan)"/', $encodedPlan);
+            $indexConditions = $this->indexConditions($planTree);
+            self::assertNotEmpty($indexConditions, 'The entity query plan must use an index scan node.');
+            self::assertNotEmpty(
+                array_filter($indexConditions, static fn(string $condition): bool
+                    => preg_match('/started_at.*>=/is', $condition) === 1
+                    && preg_match('/started_at.*<=/is', $condition) === 1),
+                'The time-window bounds must appear in an index condition.',
+            );
             self::assertStringNotContainsString('"Node Type":"Seq Scan"', $encodedPlan);
         } finally {
             DB::rollBack();
         }
+    }
+
+    /** @param array<string, mixed> $node
+     *  @return list<string>
+     */
+    private function indexConditions(array $node): array
+    {
+        $conditions = [];
+        if (in_array($node['Node Type'] ?? null, ['Index Scan', 'Index Only Scan', 'Bitmap Index Scan'], true)
+            && is_string($node['Index Cond'] ?? null)) {
+            $conditions[] = $node['Index Cond'];
+        }
+
+        foreach (($node['Plans'] ?? []) as $child) {
+            if (is_array($child)) {
+                array_push($conditions, ...$this->indexConditions($child));
+            }
+        }
+
+        return $conditions;
     }
 }

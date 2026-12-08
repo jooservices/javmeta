@@ -186,6 +186,46 @@ final class AlertEvaluationServiceTest extends TestCase
         self::assertSame('resolved', $this->sent[1][2]['alert_state']);
     }
 
+    public function test_entity_warning_is_immediate_and_escalates_after_policy_cooldown(): void
+    {
+        $this->useSnapshot($this->snapshot(2000, 1800, ['attempts_by_entity' => [
+            'performers' => ['attempts' => 1000, 'successes' => 844, 'blocked' => 0],
+        ]]));
+
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+        self::assertCount(1, $this->sent);
+        self::assertStringContainsString('WARNING', $this->sent[0][0]);
+
+        $this->travel(120)->minutes();
+        $this->useSnapshot($this->snapshot(2000, 1800, ['attempts_by_entity' => [
+            'performers' => ['attempts' => 1000, 'successes' => 844, 'blocked' => 0],
+        ]]));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        self::assertCount(2, $this->sent);
+        self::assertStringContainsString('CRITICAL', $this->sent[1][0]);
+        self::assertNotNull(DB::table('notification_policy_events')->where('notification_key', 'crawl.success_rate_low.performers')->value('critical_sent_at'));
+    }
+
+    public function test_entity_info_policy_still_suppresses_the_live_notification(): void
+    {
+        $key = 'crawl.success_rate_low.performers';
+        $policy = app(NotificationPolicyService::class)->get($key);
+        self::assertNotNull($policy);
+        app(NotificationPolicyService::class)->save($key, [...$policy, 'tier' => 'info'], null);
+        $this->useSnapshot($this->snapshot(2000, 1800, ['attempts_by_entity' => [
+            'performers' => ['attempts' => 1000, 'successes' => 844, 'blocked' => 0],
+        ]]));
+
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        self::assertSame([], $this->sent);
+        self::assertDatabaseHas('notification_policy_metric_counters', [
+            'metric' => 'javmeta_notifications_suppressed_total',
+            'reason' => 'digest_only',
+        ]);
+    }
+
     public function test_entity_rule_does_not_open_an_event_below_its_sample_minimum(): void
     {
         $this->useSnapshot($this->snapshot(2000, 1800, ['attempts_by_entity' => [

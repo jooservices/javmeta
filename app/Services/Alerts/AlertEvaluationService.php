@@ -112,7 +112,7 @@ final class AlertEvaluationService
         }
 
         $this->persistEvent($event, ['channel_state' => $channelState]);
-        $message = $this->notificationMessage($rule, $condition);
+        $message = $this->notificationMessage($rule, $condition, initialWarning: ! $this->hasOpenDelivery($channelState));
         $delivered = $this->dispatcher->dispatchChannels(
             $message['subject'],
             $message['body'],
@@ -294,7 +294,7 @@ final class AlertEvaluationService
     /** @param array{severity: string, value: float|int, threshold: float|int, context: array<string, mixed>} $condition
      *  @return array{subject: string, body: string, context: array<string, mixed>}
      */
-    private function notificationMessage(string $rule, array $condition, bool $resolved = false): array
+    private function notificationMessage(string $rule, array $condition, bool $resolved = false, bool $initialWarning = false): array
     {
         $context = $condition['context'] + [
             'alert_state' => $resolved ? 'resolved' : 'open',
@@ -303,9 +303,11 @@ final class AlertEvaluationService
             'value' => $condition['value'],
             'threshold' => $condition['threshold'],
         ];
-        if (str_starts_with($rule, 'success_rate:') || str_starts_with($rule, 'blocked_ratio:')) {
-            $context['notification_digest'] = true;
-            $context['policy_prepared'] = $resolved;
+        if (in_array($rule, ['success_rate:movies', 'success_rate:performers', 'blocked_ratio:movies', 'blocked_ratio:performers'], true)) {
+            $context['notification_entity_alert'] = true;
+            if (! $resolved && $initialWarning) {
+                $context['notification_initial_warning'] = true;
+            }
         }
         $key = $this->messages->templateKey($rule);
         if ($key === null) {
@@ -350,5 +352,17 @@ final class AlertEvaluationService
     {
         $event = array_replace($event, $attributes);
         $this->repository->updateEvent((int) $event['id'], $attributes);
+    }
+
+    /** @param array<string, array<string, mixed>> $channelState */
+    private function hasOpenDelivery(array $channelState): bool
+    {
+        foreach ($channelState as $state) {
+            if (is_numeric($state['open_notified_at'] ?? null)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
