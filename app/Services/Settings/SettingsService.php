@@ -942,7 +942,11 @@ final class SettingsService
     private function defaultFrom(string $key): mixed
     {
         $source = $this->definitions()[$key]['default_from'] ?? null;
+        if (! is_string($source)) {
+            return null;
+        }
+        $configKey = $this->definitions()[$source]['config'][0] ?? null;
 
-        return is_string($source) ? $this->get($source) : null;
+        return is_string($configKey) ? config($configKey) : null;
     }
 }

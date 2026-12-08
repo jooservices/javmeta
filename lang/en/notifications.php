@@ -237,6 +237,14 @@ return [
             'name' => 'Low performer crawl success rate',
             'usage' => 'Warns when performer crawl success is low by data type.',
         ],
+        'crawl__blocked_ratio_high__movies' => [
+            'name' => 'High movie crawl blocked ratio',
+            'usage' => 'Warns when the movie crawl blocked ratio exceeds its threshold.',
+        ],
+        'crawl__blocked_ratio_high__performers' => [
+            'name' => 'High performer crawl blocked ratio',
+            'usage' => 'Warns when the performer crawl blocked ratio exceeds its threshold.',
+        ],
         'dependency__unreachable' => [
             'name' => 'Data dependency unreachable',
             'usage' => 'Sent when PostgreSQL, Redis, MongoDB, or Elasticsearch is unreachable.',

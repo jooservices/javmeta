@@ -95,7 +95,7 @@ final class AlertSnapshotReaderTest extends IntegrationTestCase
                 $querySql = $query->sql;
                 $queryBindings = $query->bindings;
             });
-            $now = CarbonImmutable::now();
+            $now = CarbonImmutable::now('UTC');
             $started = hrtime(true);
             $counts = app(AlertSnapshotServiceRepository::class)->attemptsByEntity($now->subHours(2), $now);
             $elapsedMilliseconds = (hrtime(true) - $started) / 1_000_000;

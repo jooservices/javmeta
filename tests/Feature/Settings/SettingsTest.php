@@ -116,9 +116,9 @@ final class SettingsTest extends TestCase
 
     public function test_entity_alert_threshold_defaults_follow_the_global_thresholds(): void
     {
-        $this->store->set('settings.alerts.success_rate_min_percent', 90);
-        $this->store->set('settings.alerts.blocked_ratio_max_percent', 12);
         $settings = app(SettingsService::class);
+        $settings->set('alerts.success_rate_min_percent', 90);
+        $settings->set('alerts.blocked_ratio_max_percent', 12);
 
         self::assertSame(90, $settings->defaultValue('alerts.entity_success_rate_min_percent'));
         self::assertSame(12, $settings->defaultValue('alerts.entity_blocked_ratio_max_percent'));
