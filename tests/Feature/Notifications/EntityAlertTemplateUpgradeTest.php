@@ -18,11 +18,13 @@ final class EntityAlertTemplateUpgradeTest extends TestCase
         $registry = app(NotificationRegistry::class)->all();
         $movieKey = 'crawl.success_rate_low.movies';
         $performerKey = 'crawl.success_rate_low.performers';
-        $oldMovieBody = substr($registry[$movieKey]['body_template'], strlen('{state_prefix}'));
+        $footer = "\n\n🕒 {time} · node: {node}";
+        $historicalMovieBody = 'Movie crawl success rate is {success_rate}% over the last {window_minutes} minutes (minimum {minimum_rate}%).' . $footer;
+        $historicalPerformerBody = 'Performer crawl success rate is {success_rate}% over the last {window_minutes} minutes (minimum {minimum_rate}%).' . $footer;
         $ownerBody = 'Owner-edited performer notification body.';
 
-        DB::table('notification_templates')->where('key', $movieKey)->update(['body_template' => $oldMovieBody]);
-        DB::table('notification_templates')->where('key', $performerKey)->update(['body_template' => $ownerBody]);
+        DB::table('notification_templates')->where('key', $movieKey)->update(['body_template' => $historicalMovieBody]);
+        DB::table('notification_templates')->where('key', $performerKey)->update(['body_template' => $historicalPerformerBody]);
         DB::table('notification_templates')->whereIn('key', [
             'crawl.blocked_ratio_high.movies',
             'crawl.blocked_ratio_high.performers',
@@ -32,10 +34,15 @@ final class EntityAlertTemplateUpgradeTest extends TestCase
         $migration->up();
 
         self::assertSame($registry[$movieKey]['body_template'], DB::table('notification_templates')->where('key', $movieKey)->value('body_template'));
-        self::assertSame($ownerBody, DB::table('notification_templates')->where('key', $performerKey)->value('body_template'));
+        self::assertSame($registry[$performerKey]['body_template'], DB::table('notification_templates')->where('key', $performerKey)->value('body_template'));
         foreach (['crawl.blocked_ratio_high.movies', 'crawl.blocked_ratio_high.performers'] as $key) {
             self::assertDatabaseHas('notification_templates', ['key' => $key]);
             self::assertSame($registry[$key]['body_template'], DB::table('notification_templates')->where('key', $key)->value('body_template'));
         }
+
+        DB::table('notification_templates')->where('key', $performerKey)->update(['body_template' => $ownerBody]);
+        $migration->up();
+
+        self::assertSame($ownerBody, DB::table('notification_templates')->where('key', $performerKey)->value('body_template'));
     }
 }

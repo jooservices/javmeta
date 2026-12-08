@@ -21,13 +21,16 @@ return new class extends Migration {
         app(NotificationTemplateService::class)->seed();
 
         $templates = app(NotificationRegistry::class)->all();
-        foreach (['crawl.success_rate_low.movies', 'crawl.success_rate_low.performers'] as $key) {
+        $historicalBodies = [
+            'crawl.success_rate_low.movies' => 'Movie crawl success rate is {success_rate}% over the last {window_minutes} minutes (minimum {minimum_rate}%).' . "\n\n🕒 {time} · node: {node}",
+            'crawl.success_rate_low.performers' => 'Performer crawl success rate is {success_rate}% over the last {window_minutes} minutes (minimum {minimum_rate}%).' . "\n\n🕒 {time} · node: {node}",
+        ];
+        foreach ($historicalBodies as $key => $oldBody) {
             $newBody = $templates[$key]['body_template'] ?? null;
-            if (! is_string($newBody) || ! str_starts_with($newBody, '{state_prefix}')) {
+            if (! is_string($newBody)) {
                 continue;
             }
 
-            $oldBody = substr($newBody, strlen('{state_prefix}'));
             DB::table('notification_templates')
                 ->where('key', $key)
                 ->where('body_template', $oldBody)

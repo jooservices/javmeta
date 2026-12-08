@@ -112,12 +112,12 @@ final class AlertEvaluationService
         }
 
         $this->persistEvent($event, ['channel_state' => $channelState]);
-        $message = $this->notificationMessage($rule, $condition, initialWarning: ! $this->hasOpenDelivery($channelState));
+        $message = $this->notificationMessage($rule, $condition, initialWarning: $this->hasPendingEntityChannels($rule, $channelState, $dueChannels));
         $delivered = $this->dispatcher->dispatchChannels(
             $message['subject'],
             $message['body'],
             $message['context'],
-            onlyChannels: $dueChannels,
+            onlyChannels: $this->channelsForPendingEntityDelivery($rule, $channelState, $dueChannels),
         );
         if ($delivered !== []) {
             foreach ($delivered as $channel) {
@@ -303,7 +303,7 @@ final class AlertEvaluationService
             'value' => $condition['value'],
             'threshold' => $condition['threshold'],
         ];
-        if (in_array($rule, ['success_rate:movies', 'success_rate:performers', 'blocked_ratio:movies', 'blocked_ratio:performers'], true)) {
+        if ($this->isEntityRule($rule)) {
             $context['notification_entity_alert'] = true;
             if (! $resolved && $initialWarning) {
                 $context['notification_initial_warning'] = true;
@@ -354,15 +354,43 @@ final class AlertEvaluationService
         $this->repository->updateEvent((int) $event['id'], $attributes);
     }
 
-    /** @param array<string, array<string, mixed>> $channelState */
-    private function hasOpenDelivery(array $channelState): bool
+    private function isEntityRule(string $rule): bool
     {
-        foreach ($channelState as $state) {
-            if (is_numeric($state['open_notified_at'] ?? null)) {
-                return true;
-            }
+        return in_array($rule, ['success_rate:movies', 'success_rate:performers', 'blocked_ratio:movies', 'blocked_ratio:performers'], true);
+    }
+
+    /** @param array<string, array<string, int>> $channelState
+     *  @param list<string> $dueChannels
+     *  @return list<string>
+     */
+    private function pendingEntityChannels(string $rule, array $channelState, array $dueChannels): array
+    {
+        if (! $this->isEntityRule($rule)) {
+            return [];
         }
 
-        return false;
+        return array_values(array_filter(
+            $dueChannels,
+            static fn(string $channel): bool => ! is_numeric($channelState[$channel]['open_notified_at'] ?? null),
+        ));
+    }
+
+    /** @param array<string, array<string, int>> $channelState
+     *  @param list<string> $dueChannels
+     */
+    private function hasPendingEntityChannels(string $rule, array $channelState, array $dueChannels): bool
+    {
+        return $this->pendingEntityChannels($rule, $channelState, $dueChannels) !== [];
+    }
+
+    /** @param array<string, array<string, int>> $channelState
+     *  @param list<string> $dueChannels
+     *  @return list<string>
+     */
+    private function channelsForPendingEntityDelivery(string $rule, array $channelState, array $dueChannels): array
+    {
+        $pendingChannels = $this->pendingEntityChannels($rule, $channelState, $dueChannels);
+
+        return $pendingChannels !== [] ? $pendingChannels : $dueChannels;
     }
 }

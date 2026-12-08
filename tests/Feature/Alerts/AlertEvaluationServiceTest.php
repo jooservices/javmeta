@@ -207,6 +207,52 @@ final class AlertEvaluationServiceTest extends TestCase
         self::assertNotNull(DB::table('notification_policy_events')->where('notification_key', 'crawl.success_rate_low.performers')->value('critical_sent_at'));
     }
 
+    public function test_entity_warning_retries_only_channels_that_have_not_received_it(): void
+    {
+        $attempts = ['telegram' => 0, 'webhook' => 0];
+        $telegram = new class ($attempts) implements AlertChannel {
+            /** @param array<string, int> $attempts */
+            public function __construct(private array &$attempts) {}
+
+            public function send(string $subject, string $body, array $context = []): bool
+            {
+                $this->attempts['telegram']++;
+
+                return true;
+            }
+        };
+        $webhook = new class ($attempts) implements AlertChannel {
+            /** @param array<string, int> $attempts */
+            public function __construct(private array &$attempts) {}
+
+            public function send(string $subject, string $body, array $context = []): bool
+            {
+                $this->attempts['webhook']++;
+
+                return $this->attempts['webhook'] > 1;
+            }
+        };
+        $this->bindChannels(['telegram' => $telegram, 'webhook' => $webhook]);
+        config(['javmeta_alerts.channels' => ['telegram', 'webhook'], 'javmeta_alerts.cooldown_minutes' => 1]);
+        $policyService = app(NotificationPolicyService::class);
+        $policy = $policyService->get('crawl.success_rate_low.performers');
+        self::assertNotNull($policy);
+        $policyService->save('crawl.success_rate_low.performers', [...$policy, 'cooldown_minutes' => 1, 'escalation_minutes' => 0], null);
+
+        $snapshot = $this->snapshot(2000, 1800, ['attempts_by_entity' => [
+            'performers' => ['attempts' => 1000, 'successes' => 844, 'blocked' => 0],
+        ]]);
+        $this->useSnapshot($snapshot);
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+        self::assertSame(['telegram' => 1, 'webhook' => 1], $attempts);
+
+        $this->travel(1)->minute();
+        $this->useSnapshot($snapshot);
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        self::assertSame(['telegram' => 1, 'webhook' => 2], $attempts);
+    }
+
     public function test_entity_info_policy_still_suppresses_the_live_notification(): void
     {
         $key = 'crawl.success_rate_low.performers';
