@@ -42,6 +42,7 @@ RUN apt-get update \
     && { for attempt in 1 2 3; do pecl install mongodb-2.5.5 && break; [ "$attempt" -lt 3 ] || exit 1; sleep 5; done; } \
     && docker-php-ext-enable mongodb \
     && docker-php-ext-install intl pcntl pdo_pgsql pdo_mysql \
+    && php -r 'if (!extension_loaded("mbstring")) { fwrite(STDERR, "mbstring is missing\n"); exit(1); }' \
     && rm -rf /var/lib/apt/lists/*
 
 RUN { for attempt in 1 2 3; do \

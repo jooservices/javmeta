@@ -12,6 +12,9 @@ extension, which is required by Composer as `ext-redis`. Redis is available to
 the application, while the default queue, cache, and session drivers remain
 database-backed.
 
+The application also requires `ext-mbstring`; it is installed in the application
+and CI PHP images.
+
 ## Dependency policy
 
 `JAVMETA_ROLE` identifies each `api`, `mcp`, `scheduler`, or `worker` container.
