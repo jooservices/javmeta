@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Ratchet: count of hardcoded user-visible Vietnamese/Latin UI string literals
- * in public/ui/js and Blade views may only go down (or stay). Baseline is committed
+ * in Blade views may only go down (or stay). Baseline is committed
  * beside this script. Fail when the current count exceeds the baseline.
  *
  * Usage: node tools/quality/i18n-hardcoded-ratchet.mjs [--write-baseline]
@@ -28,8 +28,6 @@ async function* walk(dir) {
 }
 
 const targets = [
-  path.join(root, 'public/ui/js'),
-  path.join(root, 'public/ui/index.html'),
   path.join(root, 'resources/views'),
 ];
 

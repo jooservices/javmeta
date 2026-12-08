@@ -73,18 +73,6 @@ final class ControllerModelBoundaryBaseline
                 24 => '$request->user()?->id,',
             ],
         ],
-        'App\\Http\\Controllers\\Ui\\UiNotificationTemplateController' => [
-            'App\\Models\\User' => [
-                63 => '$request->user()?->id,',
-                140 => "return response()->json(['data' => \$templates->reset(\$key, \$request->user()?->id)]);",
-                158 => '$template = $templates->restore($key, $revision, $request->user()?->id);',
-            ],
-        ],
-        'App\\Http\\Controllers\\Ui\\UiSettingsController' => [
-            'App\\Models\\User' => [
-                48 => "\$observability->emitOps('setting_changed', ['key' => \$result['key'], 'by' => \$request->user()?->email, 'old' => \$result['old'], 'new' => \$result['new'], 'secret' => \$result['secret']]);",
-            ],
-        ],
         'App\\Http\\Controllers\\MetaGenreController' => [
             'App\\Models\\Genre' => [
                 7 => 'use App\\Models\\Genre;',
