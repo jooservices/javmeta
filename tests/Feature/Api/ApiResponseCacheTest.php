@@ -6,9 +6,7 @@ namespace Tests\Feature\Api;
 
 use App\Data\Crawl\PerformerDraft;
 use App\Models\Movie;
-use App\Models\MovieMedia;
 use App\Models\PerformerSource;
-use App\Models\User;
 use App\Services\Api\ApiResponseCache;
 use App\Services\Auth\ApiKeyService;
 use App\Services\Dataset\SampleDataset;
@@ -87,26 +85,6 @@ final class ApiResponseCacheTest extends TestCase
         $this->assertSame([], $failures, 'Expected each warmed response to skip domain SELECTs. Measured: ' . implode('; ', $measurements));
     }
 
-    public function test_guest_ui_bridge_emits_an_etag_and_honours_if_none_match(): void
-    {
-        app(SampleDataset::class)->load();
-
-        $first = $this->getJson('/ui-api/status/summary')->assertOk();
-        $etag = $first->headers->get('ETag');
-
-        $this->assertIsString($etag);
-        $this->assertNotSame('', $etag);
-        $first->assertHeader('Vary', 'Accept-Language');
-        $this->assertStringContainsString('private', (string) $first->headers->get('Cache-Control'));
-        $this->assertStringContainsString('no-store', (string) $first->headers->get('Cache-Control'));
-        $this->assertStringNotContainsString('s-maxage=', (string) $first->headers->get('Cache-Control'));
-
-        $this->withHeaders(['If-None-Match' => $etag])
-            ->get('/ui-api/status/summary')
-            ->assertStatus(304)
-            ->assertHeader('ETag', $etag);
-    }
-
     public function test_head_does_not_store_an_empty_representation_for_a_following_get(): void
     {
         app(SampleDataset::class)->load();
@@ -119,67 +97,6 @@ final class ApiResponseCacheTest extends TestCase
         $response = $this->getJson('/api/v1/movies?per_page=10', $headers)->assertOk();
         $this->assertNotSame('', (string) $response->getContent());
         $response->assertJsonPath('meta.pagination.total', 520);
-    }
-
-    public function test_ui_calendar_months_and_invalid_months_bypass_the_response_cache(): void
-    {
-        $store = $this->useSwitchableResponseCacheStore();
-        config(['javmeta_response_cache.store' => 'response-cache-switchable']);
-        Movie::factory()->create(['display_code' => 'CAL-OCT', 'release_date' => '2026-10-03']);
-        Movie::factory()->create(['display_code' => 'CAL-NOV', 'release_date' => '2026-11-03']);
-
-        $october = $this->getJson('/ui-api/movies/calendar?month=2026-10')->assertOk();
-        $november = $this->getJson('/ui-api/movies/calendar?month=2026-11')->assertOk();
-        $october->assertJsonPath('meta.month', '2026-10')->assertJsonFragment(['code' => 'CAL-OCT']);
-        $october->assertJsonMissing(['code' => 'CAL-NOV']);
-        $november->assertJsonPath('meta.month', '2026-11')->assertJsonFragment(['code' => 'CAL-NOV']);
-        $november->assertJsonMissing(['code' => 'CAL-OCT']);
-        $this->getJson('/ui-api/movies/calendar?month=2026-13')->assertStatus(400);
-        $this->assertSame(0, $store->getCalls, 'Calendar requests must not be classified as movie detail cache entries.');
-    }
-
-    public function test_guest_response_is_not_shared_cacheable_before_login_is_enabled(): void
-    {
-        $publicResponse = $this->getJson('/ui-api/meta/catalog/makers')->assertOk();
-        $this->assertStringContainsString('private', (string) $publicResponse->headers->get('Cache-Control'));
-        $this->assertStringContainsString('no-store', (string) $publicResponse->headers->get('Cache-Control'));
-        $this->assertStringNotContainsString('s-maxage=', (string) $publicResponse->headers->get('Cache-Control'));
-
-        config(['javmeta.ui_login_required' => true]);
-
-        $this->getJson('/ui-api/meta/catalog/makers')->assertUnauthorized();
-    }
-
-    public function test_owner_ui_responses_are_never_publicly_cacheable(): void
-    {
-        app(SampleDataset::class)->load();
-        $owner = User::factory()->create(['role' => 'super_administrator']);
-
-        $response = $this->actingAs($owner)->getJson('/ui-api/status/summary')->assertOk();
-        $cacheControl = (string) $response->headers->get('Cache-Control');
-
-        $this->assertStringContainsString('private', $cacheControl);
-        $this->assertStringNotContainsString('public', $cacheControl);
-    }
-
-    public function test_guest_and_owner_ui_responses_never_share_a_cache_entry(): void
-    {
-        app(SampleDataset::class)->load();
-        config(['javmeta_response_cache.slots_per_class' => 1]);
-        $movie = Movie::query()->where('display_code', 'SMP-0001')->firstOrFail();
-        MovieMedia::factory()->create(['movie_id' => $movie->id, 'kind' => MovieMedia::KIND_GALLERY, 'url' => 'https://images.example/gallery.jpg']);
-        MovieMedia::factory()->create(['movie_id' => $movie->id, 'kind' => MovieMedia::KIND_HLS, 'url' => 'https://video.example/private.m3u8']);
-        $owner = User::factory()->create(['role' => 'super_administrator']);
-
-        $guest = $this->getJson('/ui-api/movies/SMP-0001')->assertOk();
-        $guest->assertJsonMissingPath('data.gallery');
-        $guest->assertJsonMissingPath('data.hls_stream_urls');
-
-        $ownerResponse = $this->actingAs($owner)->getJson('/ui-api/movies/SMP-0001')->assertOk();
-        $ownerResponse->assertJsonPath('data.gallery.0.url', 'https://images.example/gallery.jpg');
-        $ownerResponse->assertJsonPath('data.hls_stream_urls.0.url', 'https://video.example/private.m3u8');
-        $this->assertStringContainsString('private', (string) $ownerResponse->headers->get('Cache-Control'));
-        $this->assertStringNotContainsString('public', (string) $ownerResponse->headers->get('Cache-Control'));
     }
 
     public function test_api_keys_with_different_scopes_cannot_share_a_response_entry(): void
@@ -452,15 +369,13 @@ final class ApiResponseCacheTest extends TestCase
             ->assertJsonPath('meta.pagination.total', 1);
     }
 
-    public function test_default_cache_outage_uses_the_durable_rate_limiter_fallback_for_api_and_guest_status(): void
+    public function test_default_cache_outage_uses_the_durable_rate_limiter_fallback_for_api(): void
     {
         $cacheStore = $this->useSwitchableResponseCacheStore();
         config([
             'cache.default' => 'response-cache-switchable',
             'cache.limiter' => 'database',
             'javmeta_response_cache.store' => 'array',
-            'javmeta.ui_login_required' => false,
-            'javmeta.ui_guest_rate_limit_per_minute' => 1,
         ]);
         $cacheStore->unavailable = true;
         $headers = [
@@ -469,15 +384,6 @@ final class ApiResponseCacheTest extends TestCase
 
         $this->getJson('/api/v1/status/summary', $headers)->assertOk();
         $this->getJson('/api/v1/status/summary', $headers)->assertStatus(429);
-        $this->getJson('/ui-api/status/summary')
-            ->assertOk();
-        $this->getJson('/ui-api/status/summary')->assertStatus(429);
-
-        $owner = User::factory()->create(['role' => 'super_administrator']);
-        $this->actingAs($owner)
-            ->getJson('/ui-api/status/summary')
-            ->assertOk()
-            ->assertJsonPath('data.workers_total', 0);
     }
 
     public function test_cold_cache_waiter_does_not_run_a_second_builder_after_lock_wait(): void

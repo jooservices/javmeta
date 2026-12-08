@@ -12,8 +12,6 @@ use App\Http\Controllers\Operations\LoginController as OperationsLoginController
 use App\Http\Controllers\Operations\NodeController as OperationsNodeController;
 use App\Http\Controllers\PerformerController;
 use App\Http\Controllers\StatusController;
-use App\Http\Controllers\Ui\UiNotificationTemplateController;
-use App\Http\Controllers\Ui\UiSettingsController;
 use App\Models\CrawlQueue;
 use App\Models\Genre;
 use App\Models\Movie;
@@ -52,12 +50,6 @@ final class ControllerModelBoundaryArchitectureRules
         ],
         OperationsNodeController::class => [
             User::class => 'The node enrollment records the authenticated user identifier from the request user contract.',
-        ],
-        UiNotificationTemplateController::class => [
-            User::class => 'Notification template changes record the authenticated user identifier from the request user contract.',
-        ],
-        UiSettingsController::class => [
-            User::class => 'The settings audit event records the authenticated user email from the request user contract.',
         ],
         MetaGenreController::class => [
             Genre::class => 'The endpoint currently builds its distinct genre-label response with a direct Eloquent query.',

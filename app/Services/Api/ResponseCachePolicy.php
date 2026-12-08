@@ -63,17 +63,4 @@ final class ResponseCachePolicy
     {
         return $this->rules[$route] ?? null;
     }
-
-    public function forUiPath(string $path): ?ResponseCacheRule
-    {
-        $route = match (true) {
-            in_array($path, ['movies', 'performers', 'movies/facets', 'performers/facets', 'movies/facets/values', 'performers/facets/values', 'meta/genres', 'suggest', 'status/summary'], true) => 'api/v1/' . $path,
-            preg_match('#^meta/catalog/[a-z_]+$#D', $path) === 1 => 'api/v1/meta/catalog/{kind}',
-            $path === 'movies/calendar' => null,
-            preg_match('#^movies/[A-Za-z0-9._-]+$#D', $path) === 1 => 'api/v1/movies/{code}',
-            default => null,
-        };
-
-        return $route === null ? null : $this->forApiRoute($route);
-    }
 }

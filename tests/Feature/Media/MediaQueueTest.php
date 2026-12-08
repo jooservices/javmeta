@@ -20,6 +20,13 @@ final class MediaQueueTest extends TestCase
         return DB::table('library_files')->insertGetId(['path' => '/generated/video.mp4', 'folder' => '/generated', 'size' => 12, 'mtime' => 1, 'first_seen_at' => now(), 'last_seen_at' => now()]);
     }
 
+    private function csrfHeaders(): array
+    {
+        $this->getJson('/api/v2/sessions/current');
+
+        return ['X-CSRF-Token' => (string) $this->app['session.store']->token()];
+    }
+
     private function headers(): array
     {
         return ['X-API-Key' => app(ApiKeyService::class)->create('worker', 120, ['media'])->plaintext];
@@ -30,8 +37,8 @@ final class MediaQueueTest extends TestCase
         $this->getJson('/api/v1/media/config')->assertUnauthorized();
         $this->getJson('/api/v1/media/config', ['X-API-Key' => app(ApiKeyService::class)->create('movies', 120, ['movies'])->plaintext])->assertForbidden();
         $this->getJson('/api/v1/media/config', $this->headers())->assertOk()->assertJsonPath('data.max_parallel', 1);
-        $this->postJson('/ui-me/media', ['kind' => 'scenes', 'library_file_id' => $this->file()])->assertUnauthorized();
-        $this->getJson('/ui-api/media/jobs/next?worker=ui')->assertUnauthorized();
+        $this->postJson('/api/v2/media-jobs', ['kind' => 'thumbnail', 'params' => ['library_file_id' => $this->file()]])->assertUnauthorized();
+        $this->getJson('/api/v1/media/jobs/next?worker=ui')->assertUnauthorized();
     }
 
     public function test_claims_respect_parallel_limit_and_attempt_tokens(): void
@@ -64,9 +71,9 @@ final class MediaQueueTest extends TestCase
         }
         $this->assertDatabaseHas('media_jobs', ['id' => $id, 'status' => 'failed', 'attempts' => 2]);
         $this->actingAs(User::factory()->create(['role' => 'super_administrator']));
-        $this->postJson("/ui-me/media/{$id}/retry")->assertAccepted();
+        $this->patchJson("/api/v2/media-jobs/{$id}", ['state' => 'queued'], $this->csrfHeaders())->assertOk()->assertJsonPath('data.status', 'pending');
         $this->assertDatabaseHas('media_jobs', ['id' => $id, 'status' => 'pending', 'attempts' => 0]);
-        $this->postJson("/ui-me/media/{$id}/retry")->assertConflict();
+        $this->patchJson("/api/v2/media-jobs/{$id}", ['state' => 'queued'], $this->csrfHeaders())->assertConflict();
     }
 
     public function test_expired_claim_is_recovered_and_old_worker_cannot_finish(): void
@@ -86,11 +93,11 @@ final class MediaQueueTest extends TestCase
     {
         $this->actingAs(User::factory()->create(['role' => 'super_administrator']));
         $id = $this->file();
-        $this->postJson('/ui-me/media', ['kind' => 'scenes', 'library_file_id' => $id])->assertAccepted();
-        $this->getJson('/ui-me/media')->assertOk()->assertJsonPath('data.data.0.kind', 'scenes');
-        $this->getJson('/ui-me/media/files')->assertOk()->assertJsonPath('data.data.0.id', $id);
-        $this->postJson('/ui-me/media', ['kind' => 'shell', 'library_file_id' => $id])->assertUnprocessable();
-        $this->postJson('/ui-me/media', ['kind' => 'scenes', 'library_file_id' => 9999])->assertUnprocessable();
+        $this->postJson('/api/v2/media-jobs', ['kind' => 'thumbnail', 'params' => ['library_file_id' => $id]], $this->csrfHeaders())->assertCreated();
+        $this->getJson('/api/v2/media-jobs')->assertOk()->assertJsonPath('data.0.kind', 'thumbnail');
+        $this->getJson('/api/v2/media-files')->assertOk()->assertJsonPath('data.0.id', $id);
+        $this->postJson('/api/v2/media-jobs', ['kind' => 'shell', 'params' => ['library_file_id' => $id]], $this->csrfHeaders())->assertUnprocessable();
+        $this->postJson('/api/v2/media-jobs', ['kind' => 'thumbnail', 'params' => ['library_file_id' => 9999]], $this->csrfHeaders())->assertUnprocessable();
         $this->artisan('media:enqueue scenes --file=' . $id)->assertSuccessful();
         $this->artisan('media:status')->assertSuccessful();
         $this->artisan('media:enqueue unknown --all')->assertFailed();

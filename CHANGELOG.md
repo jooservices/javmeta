@@ -4,6 +4,12 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [Unreleased]
+
+### Removed
+
+- Removed the retired legacy UI shell, `/ui-api`, `/ui-me` and `/ui-admin` routes, controllers, middleware and static assets (JOOXCR-728).
+
 ## [1.2.1] - 2026-12-08
 
 ### Fixed
@@ -18,7 +24,7 @@ One migration, `2026_12_08_000001_widen_movie_view_count_code`: it widens `movie
 
 ### Added
 
-- The new web UI: a React 19 and Mantine 9 application (`ui/`) in Vietnamese and English, served at the root of the site from `public/web` (JOOXCR-724, JOOXCR-725). Guests browse the public catalogue when the setting `ui_security.login_required` is off (while it is on, a guest sees only the sign-in page); the personal features need a signed-in user; the statistics, Command Center, settings and administration pages need an account (the last three an administrator). The legacy UI stays reachable at `/app` and its backend routes (`/ui-api`, `/ui-me`, `/ui-admin`) are unchanged; they are removed later (JOOXCR-728).
+- The new web UI: a React 19 and Mantine 9 application (`ui/`) in Vietnamese and English, served at the root of the site from `public/web` (JOOXCR-724, JOOXCR-725). Guests browse the public catalogue when the setting `ui_security.login_required` is off (while it is on, a guest sees only the sign-in page); the personal features need a signed-in user; the statistics, Command Center, settings and administration pages need an account (the last three an administrator).
 - The UI API `/api/v2` with 139 operations (contract `docs/api/openapi.yaml`, inventory of the existing API `docs/api/existing-api-inventory.md`): resources and HTTP verbs, `problem+json` errors, a cookie session with a CSRF header, the scopes guest, owner and admin, `ETag` and `If-Match` on settings, rate limits (JOOXCR-726). `/api/v1`, MCP, the media worker, the node endpoints, Ops and Horizon are unchanged; a regression test keeps every route and MCP tool that existed before.
 - PostgreSQL read models (`rm_movies`, `rm_performers`, `rm_perf_attr`) behind the catalogue lists, facets and search of the new UI, rebuilt every 20 minutes by the scheduled command `xcrawler:read-models:refresh` (atomic swap, one rebuild at a time).
 - The setting `observability.prometheus_url`: the address of Prometheus for the infrastructure page of the Command Center (empty: the page shows that nothing is connected).

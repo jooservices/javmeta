@@ -41,7 +41,7 @@ final class ReactUiTest extends TestCase
     {
         $this->fakeBuiltUi();
 
-        foreach (['/api/v2/not-there', '/api/v1/not-there', '/ui-api', '/ui-me/not-there', '/ui-admin/not-there', '/ops/not-there', '/horizon/not-there', '/files/not-there', '/node/not-there', '/storage/not-there', '/web/assets/not-there.js'] as $path) {
+        foreach (['/api/v2/not-there', '/api/v1/not-there', '/app', '/ui-api/x', '/ui-me/x', '/ui-admin/x', '/ops/not-there', '/horizon/not-there', '/files/not-there', '/node/not-there', '/storage/not-there', '/web/assets/not-there.js'] as $path) {
             $response = $this->get($path);
 
             self::assertNotSame(200, $response->getStatusCode(), $path);
@@ -68,10 +68,5 @@ final class ReactUiTest extends TestCase
         config()->set('javmeta.ui_index_path', sys_get_temp_dir() . '/ui-missing-' . bin2hex(random_bytes(4)) . '.html');
 
         $this->get('/')->assertNotFound();
-    }
-
-    public function test_the_old_ui_stays_where_it_was(): void
-    {
-        $this->get('/app')->assertRedirect(route('login'));
     }
 }

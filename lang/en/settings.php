@@ -93,10 +93,6 @@ return [
             'label' => 'Interface language',
             'description' => 'Vietnamese or English for the owner interface; guest browsers still choose their own language locally.',
         ],
-        'ui_guest__rate_limit_per_minute' => [
-            'label' => 'Guest UI requests per minute per IP',
-            'description' => 'Maximum requests per minute from one IP address to the public read-only UI bridge.',
-        ],
         'ui_security__login_required' => [
             'label' => 'Require owner login',
             'description' => 'Protects the UI and admin settings with an owner login session.',
