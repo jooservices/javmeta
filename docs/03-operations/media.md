@@ -17,7 +17,7 @@ JOOXCR-258 / JOOXCR-224. The worker runs on Workstation (WSL), inside the existi
 /home/joos/Workspaces/scripts/docker/runtime media python tools/media-worker/worker.py --once
 ```
 
-Set `media.api_url` in Settings **before** creating the key. `storage/app/private/media/worker.key` is JSON with `url` and `key`, created exclusively once with mode 0640; it is never printed. Updating the bootstrap URL in an existing credential file is an operator action. The key has only the `media` scope. The browser cannot claim worker jobs through the GET bridge. Owner actions use authenticated, CSRF-protected `/ui-me/media` endpoints.
+Set `media.api_url` in Settings **before** creating the key. `storage/app/private/media/worker.key` is JSON with `url` and `key`, created exclusively once with mode 0640; it is never printed. Updating the bootstrap URL in an existing credential file is an operator action. The key has only the `media` scope. The browser cannot claim worker jobs through the worker API. Owner actions use authenticated, CSRF-protected `/api/v2/media-jobs` and `/api/v2/media-files` endpoints.
 
 The worker reads config on every poll. `GET /api/v1/media/config`, `GET /api/v1/media/jobs/next?worker=id`, and POST `jobs/{id}/complete|fail` require the media scope. Complete/fail bodies contain `claim_token` plus `result` or `error`. Responses and private exception text must never be logged. The systemd unit `deploy/systemd/javmeta-media-worker.service` is installed by the existing deployment script; only QA/owner performs deployment.
 
@@ -67,7 +67,7 @@ Only the worker completion endpoint ingests scene rows/descriptions. It validate
 
 ## Player (JOOXCR-229)
 
-`#/player/:code` loads the owner's `/ui-me/player/:code` endpoint. The movie page shows **Phát** for codes present on disk. The endpoint uses an indexed `(code, missing_at)` branch (or the file primary key), returns signed video/VTT links and ordered scene markers, and validates that the chosen file belongs to the code. It never serves raw paths to the player. Unknown/missing files are refused; disabled serving and unreadable subtitles have explicit UI states.
+The retired legacy player endpoint returned signed video/VTT links and ordered scene markers for local movie files. Local file and media-job access that remains available to the React UI uses the versioned API and signed file links; raw paths are not exposed.
 
 The player uses native `<video controls>`, original/EN/VI subtitle choices and clickable timeline scene markers. `?file=id&t=seconds` selects a file and seeks after metadata loads. Subtitle serving explicitly returns `text/vtt`. The existing signed file route supports byte ranges (206) and checks the home network and signature on every request, including video and subtitles. Reload the player to renew expired links. Playback depends on the browser's native codec support; transcoding is outside this feature.
 

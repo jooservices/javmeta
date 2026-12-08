@@ -1644,12 +1644,6 @@ Số nguyên; từ 1 đến 120. Mã mục: `capture.http_timeout_sec`.
 
 ## Bảo mật giao diện
 
-### Giới hạn yêu cầu giao diện khách mỗi phút theo IP
-
-Số yêu cầu tối đa mỗi phút từ một địa chỉ IP đến cầu nối giao diện công khai chỉ đọc.
-
-Số nguyên; từ 1 đến 1200. Mã mục: `ui_guest.rate_limit_per_minute`.
-
 ### Yêu cầu đăng nhập chủ sở hữu
 
 Bảo vệ giao diện và cấu hình quản trị bằng phiên đăng nhập chủ sở hữu.

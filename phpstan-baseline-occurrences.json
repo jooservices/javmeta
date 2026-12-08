@@ -303,13 +303,6 @@
             "sourceHash": "810b097e86191893a868d50723959233dc72907042ec4816e679ef62d3a443bd"
         },
         {
-            "path": "app/Services/Downloads/DownloadService.php",
-            "line": 93,
-            "identifier": "missingType.iterableValue",
-            "messageHash": "935a8ee76ac77701fc75207ec9a750c75d551ace13bf6bd246e6aaa1d6a2cc1b",
-            "sourceHash": "b0e5497384e03ca0d466ebf203991a19208726f88e84752328d650bfe154ee01"
-        },
-        {
             "path": "app/Services/Downloads/QBittorrentClient.php",
             "line": 24,
             "identifier": "missingType.iterableValue",

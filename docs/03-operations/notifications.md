@@ -16,7 +16,7 @@ text, enabled state, severity, version, editor and timestamp before a change.
 The owner-only **Cài đặt → Thông báo** page lists channel, enabled state, last
 successful delivery and last edit. It supports editing, sample preview, Telegram
 test sends, reset to the registry default and revision restore. All routes are
-login-required and listed in the [guest route matrix](guest-mode.md).
+login-required and listed in the route regression fixture.
 
 Each template row also stores the notification policy: enabled state, tier,
 cooldown, escalation delay, periodic/daily report inclusion, and resolved

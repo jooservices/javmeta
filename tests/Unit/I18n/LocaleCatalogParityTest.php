@@ -51,8 +51,8 @@ final class LocaleCatalogParityTest extends TestCase
     public function test_js_catalogs_share_keys_placeholders_and_non_empty_values(): void
     {
         $root = dirname(__DIR__, 3);
-        $en = json_decode((string) file_get_contents($root . '/public/ui/i18n/en.json'), true, 512, JSON_THROW_ON_ERROR);
-        $vi = json_decode((string) file_get_contents($root . '/public/ui/i18n/vi.json'), true, 512, JSON_THROW_ON_ERROR);
+        $en = json_decode((string) file_get_contents($root . '/ui/src/i18n/en.json'), true, 512, JSON_THROW_ON_ERROR);
+        $vi = json_decode((string) file_get_contents($root . '/ui/src/i18n/vi.json'), true, 512, JSON_THROW_ON_ERROR);
         $this->assertIsArray($en);
         $this->assertIsArray($vi);
 

@@ -13,7 +13,7 @@ use Tests\TestCase;
  */
 final class NoApiLostTest extends TestCase
 {
-    public function test_every_route_that_existed_before_v2_still_exists(): void
+    public function test_the_route_surface_matches_the_regression_fixture(): void
     {
         $now = [];
 
@@ -25,7 +25,9 @@ final class NoApiLostTest extends TestCase
 
         $expected = json_decode((string) file_get_contents(base_path('tests/Fixtures/regression/routes.json')), true, 512, JSON_THROW_ON_ERROR);
 
-        self::assertSame([], array_values(array_diff($expected, $now)), 'a route that existed before v2 is gone');
+        sort($now);
+
+        self::assertSame($expected, $now, 'the product route surface changed');
     }
 
     public function test_the_legacy_ui_routes_are_removed(): void

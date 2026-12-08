@@ -93,10 +93,6 @@ return [
             'label' => 'Ngôn ngữ giao diện',
             'description' => 'Tiếng Việt hoặc English cho giao diện chủ sở hữu; trình duyệt khách vẫn chọn riêng trên máy.',
         ],
-        'ui_guest__rate_limit_per_minute' => [
-            'label' => 'Giới hạn yêu cầu giao diện khách mỗi phút theo IP',
-            'description' => 'Số yêu cầu tối đa mỗi phút từ một địa chỉ IP đến cầu nối giao diện công khai chỉ đọc.',
-        ],
         'ui_security__login_required' => [
             'label' => 'Yêu cầu đăng nhập chủ sở hữu',
             'description' => 'Bảo vệ giao diện và cấu hình quản trị bằng phiên đăng nhập chủ sở hữu.',
