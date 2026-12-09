@@ -24,6 +24,10 @@ final class AlertRuleEvaluatorMeasurementTest extends TestCase
             'javmeta_alerts.backlog_age_max_minutes' => 1440,
             'javmeta_alerts.backlog_growth_max_per_hour' => 1000,
             'javmeta_alerts.window_minutes' => 15,
+            'javmeta_alerts.entity_rules_enabled' => true,
+            'javmeta_alerts.entity_success_rate_min_percent' => null,
+            'javmeta_alerts.entity_blocked_ratio_max_percent' => null,
+            'javmeta_alerts.entity_min_attempts_in_window' => 50,
         ]);
     }
 
@@ -65,6 +69,26 @@ final class AlertRuleEvaluatorMeasurementTest extends TestCase
         self::assertNull($this->evaluator()->measurement('source_success_rate:unknown', $snapshot), 'No stats for it.');
         self::assertNull($this->evaluator()->measurement('source_success_rate:disabled', $this->snapshot(['disabled' => [200, 1, 0]], enabled: [])), 'Not enabled.');
         self::assertNull($this->evaluator()->measurement('source_success_rate', $snapshot), 'A source name is required.');
+    }
+
+    public function test_entity_rates_use_global_threshold_defaults_and_require_their_sample_minimum(): void
+    {
+        config(['javmeta_alerts.success_rate_min_percent' => 83, 'javmeta_alerts.blocked_ratio_max_percent' => 9]);
+        $snapshot = [...$this->snapshot(['source' => [2000, 1800, 0]]), 'attempts_by_entity' => [
+            'performers' => ['attempts' => 100, 'successes' => 84, 'blocked' => 12],
+            'thin' => ['attempts' => 49, 'successes' => 0, 'blocked' => 49],
+        ]];
+        $success = $this->evaluator()->measurement('success_rate:performers', $snapshot);
+        $blocked = $this->evaluator()->measurement('blocked_ratio:performers', $snapshot);
+
+        self::assertSame(84.0, $success['value']);
+        self::assertSame(83.0, $success['threshold']);
+        self::assertSame(12.0, $blocked['value']);
+        self::assertSame(9.0, $blocked['threshold']);
+        self::assertNull($this->evaluator()->measurement('success_rate:thin', $snapshot));
+
+        config(['javmeta_alerts.entity_rules_enabled' => false]);
+        self::assertNull($this->evaluator()->measurement('blocked_ratio:performers', $snapshot));
     }
 
     public function test_postgres_connections_and_dispatch_age_are_measured(): void
@@ -138,7 +162,7 @@ final class AlertRuleEvaluatorMeasurementTest extends TestCase
      * @param list<string>|null $enabled
      * @param list<string> $hot
      * @param array<string, int> $due
-     * @return array{attempts_by_source: array<string, array{attempts: int, successes: int, blocked: int}>, enabled_sources: list<string>, hot_sources: list<string>, due_by_source: array<string, int>, postgres_connections: int|null, dispatch_age_seconds: int|null, has_due_work: bool}
+     * @return array{attempts_by_source: array<string, array{attempts: int, successes: int, blocked: int}>, attempts_by_entity: array<string, array{attempts: int, successes: int, blocked: int}>, enabled_sources: list<string>, hot_sources: list<string>, due_by_source: array<string, int>, postgres_connections: int|null, dispatch_age_seconds: int|null, has_due_work: bool}
      */
     private function snapshot(array $attempts, ?array $enabled = null, array $due = [], ?int $connections = null, ?int $dispatchAge = null, bool $hasDueWork = false, array $oldestDueAge = [], array $growth = []): array
     {
@@ -149,6 +173,7 @@ final class AlertRuleEvaluatorMeasurementTest extends TestCase
 
         return [
             'attempts_by_source' => $rows,
+            'attempts_by_entity' => [],
             'enabled_sources' => $enabled ?? array_keys($rows),
             'due_by_source' => $due,
             'oldest_due_age_by_source' => $oldestDueAge,

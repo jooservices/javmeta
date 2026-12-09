@@ -17,13 +17,13 @@ $lines = [
     '',
 ];
 foreach ($schema['groups'] as $group => $label) {
-    $english = $group === 'normalization';
     $lines[] = '## ' . $label;
     $lines[] = '';
     foreach ($schema['definitions'] as $key => $definition) {
         if ($definition['group'] !== $group) {
             continue;
         }
+        $english = $group === 'normalization' || ($definition['documentation_language'] ?? null) === 'en';
         $lines[] = '### ' . $definition['label'];
         $lines[] = '';
         $lines[] = $definition['description'] !== '' ? $definition['description'] : ($english ? 'Enter a value using the setting name above.' : 'Nhập giá trị theo tên mục ở trên.');

@@ -22,6 +22,10 @@ return [
     // An enabled source whose due backlog grew by more than this many items over the last hour (0 turns the rule off).
     'backlog_growth_max_per_hour' => 1000,
     'min_attempts_in_window' => 100,
+    'entity_rules_enabled' => true,
+    'entity_success_rate_min_percent' => null,
+    'entity_blocked_ratio_max_percent' => null,
+    'entity_min_attempts_in_window' => 50,
     'cooldown_minutes' => 30,
     'recovery_notice' => true,
     'recovery_retry_max_attempts' => 3,

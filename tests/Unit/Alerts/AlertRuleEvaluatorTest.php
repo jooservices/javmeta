@@ -22,6 +22,10 @@ final class AlertRuleEvaluatorTest extends TestCase
             'javmeta_alerts.backlog_age_max_minutes' => 1440,
             'javmeta_alerts.backlog_growth_max_per_hour' => 1000,
             'javmeta_alerts.window_minutes' => 15,
+            'javmeta_alerts.entity_rules_enabled' => true,
+            'javmeta_alerts.entity_success_rate_min_percent' => 85,
+            'javmeta_alerts.entity_blocked_ratio_max_percent' => 10,
+            'javmeta_alerts.entity_min_attempts_in_window' => 50,
         ]);
     }
 
@@ -197,6 +201,53 @@ final class AlertRuleEvaluatorTest extends TestCase
         self::assertArrayNotHasKey('dispatch_age', $rules);
     }
 
+    public function test_entity_success_alert_names_only_the_low_success_entity(): void
+    {
+        $rules = (new AlertRuleEvaluator())->evaluate($this->snapshot(
+            ['javdb' => ['attempts' => 2000, 'successes' => 1800, 'blocked' => 0]],
+            entities: [
+                'movies' => ['attempts' => 1000, 'successes' => 905, 'blocked' => 0],
+                'performers' => ['attempts' => 1000, 'successes' => 844, 'blocked' => 0],
+            ],
+        ));
+
+        self::assertSame(['success_rate:performers'], array_values(array_filter(array_keys($rules), static fn(string $rule): bool => str_starts_with($rule, 'success_rate:'))));
+        self::assertSame('warning', $rules['success_rate:performers']['severity']);
+        self::assertSame(84.4, $rules['success_rate:performers']['value']);
+        self::assertSame('performers', $rules['success_rate:performers']['context']['entity']);
+    }
+
+    public function test_entity_rules_ignore_small_samples_and_can_be_disabled(): void
+    {
+        $small = (new AlertRuleEvaluator())->evaluate($this->snapshot(
+            ['javdb' => ['attempts' => 2000, 'successes' => 1800, 'blocked' => 0]],
+            entities: ['performers' => ['attempts' => 49, 'successes' => 0, 'blocked' => 49]],
+        ));
+        self::assertSame([], array_filter(array_keys($small), static fn(string $rule): bool => str_contains($rule, ':')));
+
+        config(['javmeta_alerts.entity_rules_enabled' => false]);
+        $disabled = (new AlertRuleEvaluator())->evaluate($this->snapshot(
+            ['javdb' => ['attempts' => 2000, 'successes' => 1800, 'blocked' => 0]],
+            entities: ['performers' => ['attempts' => 100, 'successes' => 0, 'blocked' => 100]],
+        ));
+        self::assertSame([], array_filter(array_keys($disabled), static fn(string $rule): bool => str_contains($rule, ':')));
+    }
+
+    public function test_entity_blocked_ratio_rules_use_the_entity_threshold(): void
+    {
+        $rules = (new AlertRuleEvaluator())->evaluate($this->snapshot(
+            ['javdb' => ['attempts' => 2000, 'successes' => 1800, 'blocked' => 0]],
+            entities: [
+                'movies' => ['attempts' => 100, 'successes' => 95, 'blocked' => 11],
+                'performers' => ['attempts' => 100, 'successes' => 95, 'blocked' => 10],
+            ],
+        ));
+
+        self::assertArrayHasKey('blocked_ratio:movies', $rules);
+        self::assertArrayNotHasKey('blocked_ratio:performers', $rules);
+        self::assertSame(10.0, $rules['blocked_ratio:movies']['threshold']);
+    }
+
     /**
      * @param  array<string, array{attempts: int, successes: int, blocked: int}>  $attempts
      * @param  array<string, int>  $dueBySource
@@ -212,9 +263,11 @@ final class AlertRuleEvaluatorTest extends TestCase
         bool $hasDueWork = true,
         array $oldestDueAge = [],
         array $growth = [],
+        array $entities = [],
     ): array {
         return [
             'attempts_by_source' => $attempts,
+            'attempts_by_entity' => $entities,
             'enabled_sources' => array_keys($attempts),
             'due_by_source' => $dueBySource,
             'oldest_due_age_by_source' => $oldestDueAge,

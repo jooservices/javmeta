@@ -127,6 +127,16 @@ final class SettingsTest extends TestCase
         }
     }
 
+    public function test_entity_alert_threshold_defaults_follow_the_global_thresholds(): void
+    {
+        $settings = app(SettingsService::class);
+        $settings->set('alerts.success_rate_min_percent', 90);
+        $settings->set('alerts.blocked_ratio_max_percent', 12);
+
+        self::assertSame(90, $settings->defaultValue('alerts.entity_success_rate_min_percent'));
+        self::assertSame(12, $settings->defaultValue('alerts.entity_blocked_ratio_max_percent'));
+    }
+
     public function test_saving_an_unrelated_setting_ignores_an_existing_invalid_success_rate_pair(): void
     {
         $this->store->set('settings.alerts.success_rate_min_percent', 60);

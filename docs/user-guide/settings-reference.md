@@ -730,6 +730,30 @@ Không tính tỷ lệ khi mẫu nhỏ hơn mức này.
 
 Số nguyên; từ 1 đến 100000. Mã mục: `alerts.min_attempts_in_window`.
 
+### Enable entity crawl alert rules
+
+Evaluate movie and performer success and blocked ratios independently.
+
+Boolean. Setting key: `alerts.entity_rules_enabled`.
+
+### Minimum entity success rate (%)
+
+Warn when a movie or performer success rate falls below this percentage; defaults to the global minimum success rate (85%).
+
+Integer; from 1 to 100. Setting key: `alerts.entity_success_rate_min_percent`.
+
+### Maximum entity blocked ratio (%)
+
+Warn when a movie or performer blocked ratio exceeds this percentage; defaults to the global maximum blocked ratio (10%).
+
+Integer; from 0 to 100. Setting key: `alerts.entity_blocked_ratio_max_percent`.
+
+### Minimum attempts per entity
+
+Do not evaluate an entity ratio until this many attempts fall within the alert window; the default is 50.
+
+Integer; from 1 to 100000. Setting key: `alerts.entity_min_attempts_in_window`.
+
 ### Nhắc lại sau (phút)
 
 Nếu sự cố còn tiếp diễn, gửi lại tối đa một lần sau khoảng này.

@@ -52,6 +52,29 @@ final class AlertSnapshotServiceRepository extends EloquentRepository implements
         return $attempts;
     }
 
+    /** @return array<string, array{attempts: int, successes: int, blocked: int}> */
+    public function attemptsByEntity(CarbonImmutable $cutoff, CarbonImmutable $now): array
+    {
+        $rows = DB::table('crawl_fetch_attempts')
+            ->whereBetween('started_at', [$cutoff, $now])
+            ->where('outcome', '<>', 'skipped')
+            ->whereIn('kind', ['listing', 'detail', 'gallery', 'performer_listing', 'performer_detail'])
+            ->selectRaw("CASE WHEN kind IN ('listing', 'detail', 'gallery') THEN 'movies' ELSE 'performers' END AS entity, COUNT(*) AS attempts, SUM(CASE WHEN http_status BETWEEN 200 AND 299 THEN 1 ELSE 0 END) AS successes, SUM(CASE WHEN http_status IN (403, 429) OR NULLIF(cf_mitigated, ?) IS NOT NULL THEN 1 ELSE 0 END) AS blocked", [''])
+            ->groupBy('entity')
+            ->get();
+        $attempts = [];
+
+        foreach ($rows as $row) {
+            $attempts[(string) $row->entity] = [
+                'attempts' => (int) $row->attempts,
+                'successes' => (int) $row->successes,
+                'blocked' => (int) $row->blocked,
+            ];
+        }
+
+        return $attempts;
+    }
+
     /** @return array<string, int> */
     public function dueBySource(): array
     {

@@ -9,6 +9,7 @@ use Carbon\CarbonImmutable;
 /**
  * @phpstan-type AlertSnapshot array{
  *     attempts_by_source: array<string, array{attempts: int, successes: int, blocked: int}>,
+ *     attempts_by_entity: array<string, array{attempts: int, successes: int, blocked: int}>,
  *     enabled_sources: list<string>,
  *     due_by_source: array<string, int>,
  *     oldest_due_age_by_source: array<string, int>,

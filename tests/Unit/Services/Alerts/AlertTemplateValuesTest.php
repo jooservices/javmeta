@@ -53,6 +53,18 @@ final class AlertTemplateValuesTest extends TestCase
         );
     }
 
+    public function test_entity_success_and_blocked_ratio_values(): void
+    {
+        self::assertSame(
+            ['success_rate' => 84.4, 'minimum_rate' => 85.0, 'window_minutes' => 15, 'attempts' => 100],
+            $this->values('success_rate:performers', 84.4, 85.0, ['attempts' => 100]),
+        );
+        self::assertSame(
+            ['blocked_ratio' => 12.0, 'maximum_ratio' => 10.0, 'window_minutes' => 15, 'attempts' => 100],
+            $this->values('blocked_ratio:movies', 12.0, 10.0, ['attempts' => 100]),
+        );
+    }
+
     public function test_a_source_rule_names_its_source_from_the_context_or_from_the_rule_name(): void
     {
         $fromContext = $this->values('source_success_rate:a', 50.0, 85.0, ['source_slug' => 'ctx', 'attempts' => 120]);

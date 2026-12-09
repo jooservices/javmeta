@@ -41,6 +41,8 @@ final class NotificationPolicyRegistryTest extends TestCase
             'startup.blocked',
             'crawl.success_rate_low.movies',
             'crawl.success_rate_low.performers',
+            'crawl.blocked_ratio_high.movies',
+            'crawl.blocked_ratio_high.performers',
         ], array_keys($policies))));
         foreach ($policies as $key => $policy) {
             self::assertContains($policy['tier'], ['critical', 'warning', 'notice', 'info'], $key);

@@ -22,11 +22,13 @@ final class DatabaseAlertSnapshotReader implements AlertSnapshotReader
     {
         $now = CarbonImmutable::now();
         $attempts = $this->repository->attemptsBySource($cutoff, $now);
+        $entityAttempts = $this->repository->attemptsByEntity($cutoff, $now);
         $dueBySource = $this->repository->dueBySource();
         $enabledSources = $this->repository->enabledSourceSlugs();
 
         return [
             'attempts_by_source' => $attempts,
+            'attempts_by_entity' => $entityAttempts,
             'enabled_sources' => $enabledSources,
             'due_by_source' => $dueBySource,
             'oldest_due_age_by_source' => $this->repository->oldestDueAgeBySource($now),

@@ -619,6 +619,22 @@ return [
             'label' => 'Tỷ lệ bị chặn tối đa (%)',
             'description' => 'Cảnh báo khi tỷ lệ phản hồi 403, 429 hoặc dấu hiệu Cloudflare vượt ngưỡng này.',
         ],
+        'alerts__entity_rules_enabled' => [
+            'label' => 'Bật cảnh báo crawl riêng theo loại dữ liệu',
+            'description' => 'Đánh giá riêng tỷ lệ thành công và tỷ lệ bị chặn của phim và diễn viên.',
+        ],
+        'alerts__entity_success_rate_min_percent' => [
+            'label' => 'Tỷ lệ crawl thành công tối thiểu theo loại dữ liệu (%)',
+            'description' => 'Cảnh báo khi tỷ lệ thành công của phim hoặc diễn viên thấp hơn mức này; mặc định dùng ngưỡng thành công chung.',
+        ],
+        'alerts__entity_blocked_ratio_max_percent' => [
+            'label' => 'Tỷ lệ bị chặn tối đa theo loại dữ liệu (%)',
+            'description' => 'Cảnh báo khi tỷ lệ bị chặn của phim hoặc diễn viên vượt mức này; mặc định dùng ngưỡng bị chặn chung.',
+        ],
+        'alerts__entity_min_attempts_in_window' => [
+            'label' => 'Số lần thử tối thiểu cho mỗi loại dữ liệu',
+            'description' => 'Chỉ đánh giá tỷ lệ của một loại dữ liệu khi có ít nhất số lần thử này trong cửa sổ cảnh báo.',
+        ],
         'alerts__pg_connections_max' => [
             'label' => 'Số kết nối PostgreSQL tối đa',
             'description' => 'Cảnh báo khi số kết nối client vượt ngưỡng này.',

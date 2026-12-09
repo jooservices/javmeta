@@ -619,6 +619,22 @@ return [
             'label' => 'Maximum blocked rate (%)',
             'description' => 'Alerts when the rate of 403, 429 or Cloudflare responses exceeds this threshold.',
         ],
+        'alerts__entity_rules_enabled' => [
+            'label' => 'Enable entity crawl alert rules',
+            'description' => 'Evaluate movie and performer success and blocked ratios independently.',
+        ],
+        'alerts__entity_success_rate_min_percent' => [
+            'label' => 'Minimum entity success rate (%)',
+            'description' => 'Warn when a movie or performer success rate falls below this percentage; defaults to the global minimum success rate.',
+        ],
+        'alerts__entity_blocked_ratio_max_percent' => [
+            'label' => 'Maximum entity blocked ratio (%)',
+            'description' => 'Warn when a movie or performer blocked ratio exceeds this percentage; defaults to the global maximum blocked ratio.',
+        ],
+        'alerts__entity_min_attempts_in_window' => [
+            'label' => 'Minimum attempts per entity',
+            'description' => 'Do not evaluate an entity ratio until this many attempts fall within the alert window.',
+        ],
         'alerts__pg_connections_max' => [
             'label' => 'Maximum PostgreSQL connections',
             'description' => 'Alerts when the number of client connections exceeds this threshold.',
