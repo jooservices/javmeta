@@ -22,6 +22,49 @@ final class ImportTest extends TestCase
         parent::tearDown();
     }
 
+    /** @return list<array{title: string, id: string}> every committed dashboard with the id the fake OpenObserve gives it */
+    private function committedDashboards(): array
+    {
+        $legacy = ['JAVMETA Operations' => 'operations', 'JAVMETA Data Quality' => 'quality', 'JAVMETA Crawl debug' => 'crawl', 'JAVMETA Search parse' => 'search-parse'];
+        $dashboards = [];
+        foreach (glob(base_path('deploy/observability/dashboards/*.json')) ?: [] as $path) {
+            $title = (string) json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR)['title'];
+            $dashboards[] = ['title' => $title, 'id' => ($legacy[$title] ?? basename($path, '.json')) . '-id'];
+        }
+
+        return $dashboards;
+    }
+
+    /** @return list<array{name: string, id: string}> every committed alert with the id the fake OpenObserve gives it */
+    private function committedAlerts(): array
+    {
+        $legacy = [
+            'javmeta_source_stale' => 'stale-id',
+            'javmeta_api_error_rate_high' => 'error-rate-id',
+            'javmeta_source_failure_rate' => 'failure-rate-id',
+            'javmeta_queue_claimed_age_high' => 'claimed-age-id',
+            'javmeta_dependency_down' => 'dependency-id',
+            'javmeta_api_p95_high' => 'p95-id',
+            'javmeta_postgres_connection_utilization_high' => 'pg-connections-id',
+            'javmeta_postgres_connection_demand_warning' => 'pg-budget-warning-id',
+            'javmeta_search_parse_degraded' => 'search-parse-alert-id',
+            'javmeta_crawl_dispatch_warning' => 'dispatch-warning-id',
+            'javmeta_crawl_dispatch_critical' => 'dispatch-critical-id',
+        ];
+        $alerts = [];
+        foreach (glob(base_path('deploy/observability/alerts/*.json')) ?: [] as $path) {
+            $name = (string) json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR)['name'];
+            $alerts[] = ['name' => $name, 'id' => $legacy[$name] ?? $name . '-id'];
+        }
+
+        return $alerts;
+    }
+
+    private function committedAlertCount(): int
+    {
+        return count($this->committedAlerts());
+    }
+
     public function test_it_creates_then_updates_dashboards_alerts_and_telegram_destination_without_duplicates(): void
     {
         $this->configureImporter();
@@ -36,59 +79,33 @@ final class ImportTest extends TestCase
         ]);
         $this->respond('GET', '/api/javmeta_it/dashboards', [
             ['dashboards' => []],
-            ['dashboards' => [
-                ['dashboard_id' => 'operations-id', 'title' => 'JAVMETA Operations', 'hash' => 'operations-hash', 'folder_id' => 'default'],
-                ['dashboard_id' => 'quality-id', 'title' => 'JAVMETA Data Quality', 'hash' => 'quality-hash', 'folder_id' => 'default'],
-                ['dashboard_id' => 'crawl-id', 'title' => 'JAVMETA Crawl debug', 'hash' => 'crawl-hash', 'folder_id' => 'default'],
-                ['dashboard_id' => 'search-parse-id', 'title' => 'JAVMETA Search parse', 'hash' => 'search-parse-hash', 'folder_id' => 'default'],
-            ]],
+            ['dashboards' => array_map(static fn(array $d): array => ['dashboard_id' => $d['id'], 'title' => $d['title'], 'hash' => str_replace('-id', '-hash', $d['id']), 'folder_id' => 'default'], $this->committedDashboards())],
         ]);
         $this->respond('GET', '/api/v2/javmeta_it/alerts', [
             ['list' => []],
-            ['list' => [
-                ['alert_id' => 'stale-id', 'name' => 'javmeta_source_stale'],
-                ['alert_id' => 'error-rate-id', 'name' => 'javmeta_api_error_rate_high'],
-                ['alert_id' => 'failure-rate-id', 'name' => 'javmeta_source_failure_rate'],
-                ['alert_id' => 'claimed-age-id', 'name' => 'javmeta_queue_claimed_age_high'],
-                ['alert_id' => 'dependency-id', 'name' => 'javmeta_dependency_down'],
-                ['alert_id' => 'p95-id', 'name' => 'javmeta_api_p95_high'],
-                ['alert_id' => 'pg-connections-id', 'name' => 'javmeta_postgres_connection_utilization_high'],
-                ['alert_id' => 'pg-budget-warning-id', 'name' => 'javmeta_postgres_connection_demand_warning'],
-                ['alert_id' => 'search-parse-alert-id', 'name' => 'javmeta_search_parse_degraded'],
-                ['alert_id' => 'dispatch-warning-id', 'name' => 'javmeta_crawl_dispatch_warning'],
-                ['alert_id' => 'dispatch-critical-id', 'name' => 'javmeta_crawl_dispatch_critical'],
-            ]],
+            ['list' => array_map(static fn(array $a): array => ['alert_id' => $a['id'], 'name' => $a['name']], $this->committedAlerts())],
         ]);
         foreach ([
             ['PUT', '/api/javmeta_it/alerts/templates/javmeta_telegram'],
             ['PUT', '/api/javmeta_it/alerts/templates/javmeta_telegram_critical'],
             ['PUT', '/api/javmeta_it/alerts/destinations/javmeta_telegram'],
             ['PUT', '/api/javmeta_it/alerts/destinations/javmeta_telegram_critical'],
-            ['PUT', '/api/javmeta_it/dashboards/operations-id'],
-            ['PUT', '/api/javmeta_it/dashboards/quality-id'],
-            ['PUT', '/api/javmeta_it/dashboards/crawl-id'],
-            ['PUT', '/api/javmeta_it/dashboards/search-parse-id'],
-            ['PUT', '/api/v2/javmeta_it/alerts/stale-id'],
-            ['PUT', '/api/v2/javmeta_it/alerts/error-rate-id'],
-            ['PUT', '/api/v2/javmeta_it/alerts/failure-rate-id'],
-            ['PUT', '/api/v2/javmeta_it/alerts/claimed-age-id'],
-            ['PUT', '/api/v2/javmeta_it/alerts/dependency-id'],
-            ['PUT', '/api/v2/javmeta_it/alerts/p95-id'],
-            ['PUT', '/api/v2/javmeta_it/alerts/pg-connections-id'],
-            ['PUT', '/api/v2/javmeta_it/alerts/pg-budget-warning-id'],
-            ['PUT', '/api/v2/javmeta_it/alerts/search-parse-alert-id'],
-            ['PUT', '/api/v2/javmeta_it/alerts/dispatch-warning-id'],
-            ['PUT', '/api/v2/javmeta_it/alerts/dispatch-critical-id'],
         ] as [$method, $path]) {
             $this->respond($method, $path, [[]]);
         }
+        foreach ($this->committedDashboards() as $dashboard) {
+            $this->respond('PUT', '/api/javmeta_it/dashboards/' . $dashboard['id'], [[]]);
+        }
+        foreach ($this->committedAlerts() as $alert) {
+            $this->respond('PUT', '/api/v2/javmeta_it/alerts/' . $alert['id'], [[]]);
+        }
         $this->respond('POST', '/api/javmeta_it/alerts/templates', [[], []]);
         $this->respond('POST', '/api/javmeta_it/alerts/destinations', [[], []]);
-        $this->respond('POST', '/api/javmeta_it/dashboards', [[], [], [], []]);
-        $this->respond('POST', '/api/v2/javmeta_it/alerts', array_fill(0, 11, []));
+        $this->respond('POST', '/api/javmeta_it/dashboards', array_fill(0, count($this->committedDashboards()), []));
+        $this->respond('POST', '/api/v2/javmeta_it/alerts', array_fill(0, $this->committedAlertCount(), []));
 
         $this->artisan('observability:import')
-            ->expectsOutputToContain('Imported 4 dashboards and 11 alerts')
+            ->expectsOutputToContain(sprintf('Imported %d dashboards and %d alerts', count($this->committedDashboards()), $this->committedAlertCount()))
             ->assertSuccessful();
         app(NotificationTemplateService::class)->save(
             'openobserve.telegram_warning',
@@ -99,7 +116,7 @@ final class ImportTest extends TestCase
             null,
         );
         $this->artisan('observability:import')
-            ->expectsOutputToContain('Imported 4 dashboards and 11 alerts')
+            ->expectsOutputToContain(sprintf('Imported %d dashboards and %d alerts', count($this->committedDashboards()), $this->committedAlertCount()))
             ->assertSuccessful();
 
         $counts = [];
@@ -114,23 +131,14 @@ final class ImportTest extends TestCase
         self::assertSame(2, $counts['POST /api/javmeta_it/alerts/destinations']);
         self::assertSame(1, $counts['PUT /api/javmeta_it/alerts/destinations/javmeta_telegram']);
         self::assertSame(1, $counts['PUT /api/javmeta_it/alerts/destinations/javmeta_telegram_critical']);
-        self::assertSame(4, $counts['POST /api/javmeta_it/dashboards']);
-        self::assertSame(1, $counts['PUT /api/javmeta_it/dashboards/operations-id']);
-        self::assertSame(1, $counts['PUT /api/javmeta_it/dashboards/quality-id']);
-        self::assertSame(1, $counts['PUT /api/javmeta_it/dashboards/crawl-id']);
-        self::assertSame(1, $counts['PUT /api/javmeta_it/dashboards/search-parse-id']);
-        self::assertSame(11, $counts['POST /api/v2/javmeta_it/alerts']);
-        self::assertSame(1, $counts['PUT /api/v2/javmeta_it/alerts/stale-id']);
-        self::assertSame(1, $counts['PUT /api/v2/javmeta_it/alerts/error-rate-id']);
-        self::assertSame(1, $counts['PUT /api/v2/javmeta_it/alerts/failure-rate-id']);
-        self::assertSame(1, $counts['PUT /api/v2/javmeta_it/alerts/claimed-age-id']);
-        self::assertSame(1, $counts['PUT /api/v2/javmeta_it/alerts/dependency-id']);
-        self::assertSame(1, $counts['PUT /api/v2/javmeta_it/alerts/p95-id']);
-        self::assertSame(1, $counts['PUT /api/v2/javmeta_it/alerts/pg-connections-id']);
-        self::assertSame(1, $counts['PUT /api/v2/javmeta_it/alerts/pg-budget-warning-id']);
-        self::assertSame(1, $counts['PUT /api/v2/javmeta_it/alerts/search-parse-alert-id']);
-        self::assertSame(1, $counts['PUT /api/v2/javmeta_it/alerts/dispatch-warning-id']);
-        self::assertSame(1, $counts['PUT /api/v2/javmeta_it/alerts/dispatch-critical-id']);
+        self::assertSame(count($this->committedDashboards()), $counts['POST /api/javmeta_it/dashboards']);
+        foreach ($this->committedDashboards() as $dashboard) {
+            self::assertSame(1, $counts['PUT /api/javmeta_it/dashboards/' . $dashboard['id']]);
+        }
+        self::assertSame($this->committedAlertCount(), $counts['POST /api/v2/javmeta_it/alerts']);
+        foreach ($this->committedAlerts() as $alert) {
+            self::assertSame(1, $counts['PUT /api/v2/javmeta_it/alerts/' . $alert['id']]);
+        }
 
         $dashboardUpdate = collect(ClientBuilder::recorded())->first(
             static fn($record): bool => $record->request->getMethod() === 'PUT'
@@ -235,9 +243,9 @@ final class ImportTest extends TestCase
         $this->respond('PUT', '/api/javmeta_it/alerts/templates/javmeta_telegram_critical', [[], []]);
         $this->respond('PUT', '/api/javmeta_it/alerts/destinations/javmeta_telegram', [[], []]);
         $this->respond('PUT', '/api/javmeta_it/alerts/destinations/javmeta_telegram_critical', [[], []]);
-        $this->respond('POST', '/api/javmeta_it/dashboards', array_fill(0, 8, []));
+        $this->respond('POST', '/api/javmeta_it/dashboards', array_fill(0, 2 * count($this->committedDashboards()), []));
         // Every alert creation answers 404 as OpenObserve does for a stream without data.
-        $this->respond('POST', '/api/v2/javmeta_it/alerts', array_fill(0, 22, ['code' => 404, 'message' => 'Stream not found']), 404);
+        $this->respond('POST', '/api/v2/javmeta_it/alerts', array_fill(0, 2 * $this->committedAlertCount(), ['code' => 404, 'message' => 'Stream not found']), 404);
 
         $this->artisan('observability:import')
             ->expectsOutputToContain('Alerts pending until their metric stream receives data')
@@ -256,6 +264,62 @@ final class ImportTest extends TestCase
             ->assertSuccessful();
 
         self::assertSame([], ClientBuilder::recorded());
+    }
+
+    public function test_dashboards_sync_creates_then_updates_only_dashboards(): void
+    {
+        $this->configureImporter();
+        $count = count($this->committedDashboards());
+        $this->respond('GET', '/api/javmeta_it/dashboards', [
+            ['dashboards' => []],
+            ['dashboards' => array_map(static fn(array $d): array => ['dashboard_id' => $d['id'], 'title' => $d['title'], 'hash' => 'h', 'folder_id' => 'default'], $this->committedDashboards())],
+        ]);
+        $this->respond('POST', '/api/javmeta_it/dashboards', array_fill(0, $count, []));
+        foreach ($this->committedDashboards() as $dashboard) {
+            $this->respond('PUT', '/api/javmeta_it/dashboards/' . $dashboard['id'], [[]]);
+        }
+
+        $this->artisan('observability:dashboards:sync')->expectsOutputToContain(sprintf('Synced %d dashboards (created %d, updated 0)', $count, $count))->assertSuccessful();
+        $this->artisan('observability:dashboards:sync')->expectsOutputToContain(sprintf('created 0, updated %d', $count))->assertSuccessful();
+
+        foreach (ClientBuilder::recorded() as $record) {
+            self::assertStringContainsString('/dashboards', $record->request->getUri()->getPath());
+        }
+    }
+
+    public function test_dashboards_sync_dry_run_and_missing_configuration(): void
+    {
+        ClientBuilder::fake();
+        $this->artisan('observability:dashboards:sync', ['--dry-run' => true])->expectsOutputToContain('Dry run: would upsert')->assertSuccessful();
+        self::assertSame([], ClientBuilder::recorded());
+
+        config()->set(['openobserve.url' => '', 'openobserve.password' => '']);
+        $this->artisan('observability:dashboards:sync')->expectsOutputToContain('Missing required observability importer configuration')->assertFailed();
+    }
+
+    public function test_the_fleet_dashboards_exist_and_every_panel_reads_a_documented_stream(): void
+    {
+        $catalogue = (string) file_get_contents(base_path('docs/03-operations/telemetry.md'));
+        preg_match_all('/`(javmeta_[a-z0-9_]+)`/', $catalogue, $matches);
+        $documented = array_unique($matches[1]);
+        $titles = [];
+        foreach (glob(base_path('deploy/observability/dashboards/*.json')) ?: [] as $path) {
+            $dashboard = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+            $titles[] = $dashboard['title'];
+            $ids = [];
+            foreach ($dashboard['tabs'][0]['panels'] as $panel) {
+                self::assertNotContains($panel['id'], $ids, basename($path) . ' repeats a panel id');
+                $ids[] = $panel['id'];
+                $field = $panel['queries'][0]['fields'];
+                if ($field['stream_type'] === 'metrics') {
+                    self::assertContains($field['stream'], $documented, basename($path) . ' ' . $panel['id']);
+                    self::assertStringContainsString('"' . $field['stream'] . '"', $panel['queries'][0]['query'], basename($path) . ' ' . $panel['id']);
+                }
+            }
+        }
+        foreach (['JAVMETA Fleet overview', 'JAVMETA Crawl throughput and quality', 'JAVMETA Queues and workers', 'JAVMETA Browser services', 'JAVMETA Data growth', 'JAVMETA Identity merges'] as $title) {
+            self::assertContains($title, $titles);
+        }
     }
 
     public function test_every_alert_sql_uses_a_configured_telemetry_stream(): void

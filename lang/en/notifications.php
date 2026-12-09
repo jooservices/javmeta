@@ -25,9 +25,13 @@ return [
             'name' => 'Crawl dispatch delayed',
             'usage' => 'Sent when due work remains undispatched.',
         ],
-        'crawl__backlog_by_source_high' => [
-            'name' => 'Source queue nearly empty',
-            'usage' => 'Sent when a source has very few due items left.',
+        'crawl__backlog_age_high' => [
+            'name' => 'Source work waiting too long',
+            'usage' => 'Sent when the oldest due item of an enabled source has waited too long.',
+        ],
+        'crawl__backlog_growth_high' => [
+            'name' => 'Source backlog growing too fast',
+            'usage' => 'Sent when the due items of an enabled source grow too much in one hour.',
         ],
         'crawl__heartbeat_stale' => [
             'name' => 'Worker heartbeat lost',
@@ -232,6 +236,14 @@ return [
         'crawl__success_rate_low__performers' => [
             'name' => 'Low performer crawl success rate',
             'usage' => 'Warns when performer crawl success is low by data type.',
+        ],
+        'crawl__blocked_ratio_high__movies' => [
+            'name' => 'High movie crawl blocked ratio',
+            'usage' => 'Warns when the movie crawl blocked ratio exceeds its threshold.',
+        ],
+        'crawl__blocked_ratio_high__performers' => [
+            'name' => 'High performer crawl blocked ratio',
+            'usage' => 'Warns when the performer crawl blocked ratio exceeds its threshold.',
         ],
         'dependency__unreachable' => [
             'name' => 'Data dependency unreachable',

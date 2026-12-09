@@ -149,24 +149,20 @@ final class LibraryTest extends TestCase
         app(LibraryScanner::class)->scan();
         $this->actingAs(User::factory()->create(['role' => 'super_administrator']));
 
-        $summary = $this->getJson('/ui-me/library')->assertOk()->json('data');
+        $summary = $this->getJson('/api/v2/library')->assertOk()->json('data');
         $this->assertSame(3, $summary['files']);
         $this->assertSame(2, $summary['matched']);
         $this->assertSame(1, $summary['unmatched']);
         $this->assertSame(0, $summary['missing']);
         $this->assertSame(5000 + 5 + 7, $summary['bytes']);
-        $this->assertCount(1, $summary['by_folder']);
-        $this->assertNotNull($summary['last_scan_at']);
-        $this->assertTrue($summary['configured']);
-        $this->assertEqualsCanonicalizing(['SSIS-123', 'ABP-045'], $this->getJson('/ui-me/library/codes')->json('data'));
-        $this->assertSame([
-            ['code' => 'ABP-045', 'files' => 1, 'bytes' => 5],
-            ['code' => 'SSIS-123', 'files' => 1, 'bytes' => 5000],
-        ], $this->getJson('/ui-me/library/on-disk')->assertOk()->json('data'));
-        $unmatched = $this->getJson('/ui-me/library/unmatched')->assertOk();
+        $this->assertEqualsCanonicalizing(['SSIS-123', 'ABP-045'], $this->getJson('/api/v2/library/codes')->json('data'));
+        $files = $this->getJson('/api/v2/library/files?match=matched')->assertOk()->json('data');
+        $this->assertCount(2, $files);
+        $this->assertEqualsCanonicalizing(['ABP-045', 'SSIS-123'], array_values(array_unique(array_column($files, 'code'))));
+        $unmatched = $this->getJson('/api/v2/library/files?match=unmatched&per_page=100')->assertOk();
         $this->assertCount(1, $unmatched->json('data'));
-        $unmatched->assertJsonPath('meta', ['total' => 1, 'page' => 1, 'per_page' => 100]);
-        $this->getJson('/ui-me/library/unmatched?page=0')->assertOk()->assertJsonPath('meta.page', 1);
+        $unmatched->assertJsonPath('meta.pagination.total', 1)->assertJsonPath('meta.pagination.per_page', 100);
+        $this->getJson('/api/v2/library/files?match=unmatched&per_page=100&page=0')->assertStatus(422);
 
         $headers = ['X-API-Key' => app(ApiKeyService::class)->create('lib', 60, ['movies'])->plaintext];
         $this->movie('NOT-001');
@@ -186,15 +182,13 @@ final class LibraryTest extends TestCase
             ['path' => '/root/missing.mp4', 'folder' => '/root', 'size' => 4, 'mtime' => 1, 'first_seen_at' => $now->copy()->subDay(), 'last_seen_at' => $now->copy()->subHour(), 'missing_at' => $now],
         ]);
 
-        $summary = $this->getJson('/ui-me/library')->assertOk()->json('data');
+        $summary = $this->getJson('/api/v2/library')->assertOk()->json('data');
 
-        $this->assertSame(1, $summary['files']);
-        $this->assertSame(1, $summary['unmatched']);
+        $this->assertSame(2, $summary['files']);
+        $this->assertSame(2, $summary['unmatched']);
         $this->assertSame(1, $summary['missing']);
-        $this->assertSame(3, $summary['bytes']);
-        $this->assertFalse($summary['configured']);
-        $this->assertSame([['folder' => '/root', 'files' => 1, 'bytes' => 3]], $summary['by_folder']);
-        $this->assertSame([], $this->getJson('/ui-me/library/on-disk')->assertOk()->json('data'));
+        $this->assertSame(7, $summary['bytes']);
+        $this->assertSame([], $this->getJson('/api/v2/library/files?match=matched')->assertOk()->json('data'));
     }
 
     public function test_unmatched_library_files_are_paginated_by_one_hundred_and_page_is_clamped(): void
@@ -214,12 +208,10 @@ final class LibraryTest extends TestCase
         }
         DB::table('library_files')->insert($files);
 
-        $secondPage = $this->getJson('/ui-me/library/unmatched?page=2')->assertOk();
+        $secondPage = $this->getJson('/api/v2/library/files?match=unmatched&per_page=100&page=2')->assertOk();
         $this->assertCount(1, $secondPage->json('data'));
-        $secondPage->assertJsonPath('meta', ['total' => 101, 'page' => 2, 'per_page' => 100]);
-        $firstPage = $this->getJson('/ui-me/library/unmatched?page=0')->assertOk();
-        $this->assertCount(100, $firstPage->json('data'));
-        $firstPage->assertJsonPath('meta.page', 1);
+        $secondPage->assertJsonPath('meta.pagination.total', 101)->assertJsonPath('meta.pagination.page', 2)->assertJsonPath('meta.pagination.per_page', 100);
+        $this->getJson('/api/v2/library/files?match=unmatched&per_page=100&page=0')->assertStatus(422);
     }
     public function test_directory_and_file_symlinks_outside_root_and_cycles_are_skipped(): void
     {

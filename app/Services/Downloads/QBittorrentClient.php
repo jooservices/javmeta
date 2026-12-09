@@ -44,31 +44,6 @@ class QBittorrentClient
         return $hash;
     }
 
-    public function pause(string $hash): void
-    {
-        $this->action('torrents/pause', $hash);
-    }
-
-    public function resume(string $hash): void
-    {
-        $this->action('torrents/resume', $hash);
-    }
-
-    public function delete(string $hash, bool $withFiles): void
-    {
-        $response = $this->request()->asForm()->post($this->url('torrents/delete'), ['hashes' => $hash, 'deleteFiles' => $withFiles ? 'true' : 'false']);
-        $this->guard($response->successful(), 'delete');
-    }
-
-    /** @return list<array<string, mixed>> */
-    public function files(string $hash): array
-    {
-        $response = $this->request()->get($this->url('torrents/files'), ['hash' => $hash]);
-        $this->guard($response->successful(), 'files');
-
-        return (array) $response->json();
-    }
-
     public function category(): string
     {
         return (string) $this->settings->get('downloads.category');
@@ -115,12 +90,6 @@ class QBittorrentClient
         }
 
         return bin2hex($bytes);
-    }
-
-    private function action(string $path, string $hash): void
-    {
-        $response = $this->request()->asForm()->post($this->url($path), ['hashes' => $hash]);
-        $this->guard($response->successful(), $path);
     }
 
     private function url(string $path): string

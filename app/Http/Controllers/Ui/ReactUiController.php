@@ -20,7 +20,7 @@ final class ReactUiController
      * Page addresses of the UI are everything except the server routes below. The route pattern excludes them, so an unknown
      * path or a wrong method under them keeps answering as before (404, 405) and is never answered with the UI page.
      */
-    public const PAGE_ADDRESS = '(?!(?:api|ui-api|ui-me|ui-admin|ops|horizon|files|node|storage|web|up|metrics)(?:/|$)).*';
+    public const PAGE_ADDRESS = '(?!(?:api|app|ui-api|ui-me|ui-admin|ops|horizon|files|node|storage|web|up|metrics)(?:/|$)).*';
 
     public function __invoke(Request $request): Response
     {

@@ -9,6 +9,7 @@ use App\Models\Source;
 use App\Observability\MetricStreams;
 use App\Services\Alerts\AlertMetrics;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 final class AlertMetricsTest extends TestCase
@@ -49,8 +50,36 @@ final class AlertMetricsTest extends TestCase
 
         self::assertContains(['name' => 'javmeta_alert_firing', 'value' => 1, 'labels' => ['rule' => 'success_rate']], $firing);
         self::assertContains(['name' => 'javmeta_alert_firing', 'value' => 0, 'labels' => ['rule' => 'source_success_rate:javdb']], $firing);
+        self::assertContains(['name' => 'javmeta_alert_firing', 'value' => 0, 'labels' => ['rule' => 'backlog_age:javdb']], $firing);
+        self::assertContains(['name' => 'javmeta_alert_firing', 'value' => 0, 'labels' => ['rule' => 'backlog_growth:javdb']], $firing);
+        self::assertNotContains(['name' => 'javmeta_alert_firing', 'value' => 0, 'labels' => ['rule' => 'backlog_depth:javdb']], $firing);
         self::assertContains(['name' => 'javmeta_alert_event_count', 'value' => 1, 'labels' => ['state' => 'firing', 'severity' => 'warning']], $counts);
         self::assertContains(['name' => 'javmeta_alert_event_count', 'value' => 1, 'labels' => ['state' => 'resolved', 'severity' => 'warning']], $counts);
+    }
+
+    public function test_metrics_publish_success_and_blocked_ratios_for_each_entity(): void
+    {
+        foreach ([['listing', 200, 0], ['detail', 200, 0], ['performer_listing', 403, 403], ['performer_detail', 200, 0]] as [$kind, $status, $blocked]) {
+            DB::table('crawl_fetch_attempts')->insert([
+                'created_at' => now(),
+                'source_slug' => 'metrics-source',
+                'url_hash' => hash('sha256', $kind . $status . $blocked),
+                'method' => 'http',
+                'started_at' => now(),
+                'duration_ms' => 1,
+                'http_status' => $status,
+                'cf_mitigated' => null,
+                'outcome' => $status === 403 ? 'error' : 'ok',
+                'kind' => $kind,
+            ]);
+        }
+
+        $points = app(AlertMetrics::class)->points();
+
+        self::assertContains(['name' => 'javmeta_entity_success_ratio', 'value' => 100.0, 'labels' => ['entity' => 'movies']], $points);
+        self::assertContains(['name' => 'javmeta_entity_blocked_ratio', 'value' => 0.0, 'labels' => ['entity' => 'movies']], $points);
+        self::assertContains(['name' => 'javmeta_entity_success_ratio', 'value' => 50.0, 'labels' => ['entity' => 'performers']], $points);
+        self::assertContains(['name' => 'javmeta_entity_blocked_ratio', 'value' => 50.0, 'labels' => ['entity' => 'performers']], $points);
     }
 
     public function test_event_counts_include_open_old_episodes_and_recently_resolved_old_episodes(): void

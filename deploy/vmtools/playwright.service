@@ -1,0 +1,20 @@
+[Unit]
+Description=Playwright shared browser service
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=@FETCH_DIR@
+ExecStart=@NODE_BINARY@ scripts/fetch-server.mjs
+Environment=PLAYWRIGHT_HOST=0.0.0.0
+Environment=PLAYWRIGHT_PORT=3000
+Environment=NODE_ENV=production
+Environment=CRAWLERX_BROWSER_MAX_CONCURRENCY=@MAX_CONCURRENCY@
+User=@BROWSER_USER@
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
+Alias=crawlerx-fetch.service

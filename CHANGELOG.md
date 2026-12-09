@@ -4,6 +4,45 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [Unreleased]
+
+## [1.3.0] - 2026-12-09
+
+### Added
+
+- Backlog alerts for enabled sources by age and growth: `backlog_age` (the oldest due item has waited longer than `alerts.backlog_age_max_minutes`, default 1440) and `backlog_growth` (the due backlog grew by more than `alerts.backlog_growth_max_per_hour`, default 1000, against a sample kept in the cache). A threshold of 0 turns a rule off. They replace the `backlog_depth` rule, which alerted on a source that was merely caught up (JOOXCR-330).
+- Entity crawl safety alerts (success rate and blocked ratio of movies and performers) that honor the entity notification policies, retry a channel that failed and keep the historical template text (JOOXCR-319).
+- Priority levels for the direct lane: a crawl row is high, normal or low, computed at claim time from database settings (a source in the high or low list, a recrawl while `queue.priority_recrawl_is_low` is on). Workers claim high before normal before low, per-level caps limit the claimed and unfinished direct rows of a level (0 is no cap), and per-level metrics are exported (JOOXCR-328).
+- `crawler:coverage-report` and per-source coverage metrics with a verdict: `not_fully_crawled`, `exhausted` (nothing pending and no new movie for `queue.coverage_exhausted_after_days`, default 7) or `unknown` (JOOXCR-327).
+- `crawler:browser-housekeeping` with metrics and threshold events for the browser host (JOOXCR-687); abandoned browser calls are recorded as `client_abort` and the timeout margin is enforced (JOOXCR-686).
+- Fleet metric streams with family toggles and structured crawl logs (JOOXCR-689), fleet dashboards with `dashboards:sync` and fleet alert rules (JOOXCR-690).
+- Deploy tooling: read-only parity validation and `fleet.sh validate` (JOOXCR-693), the `vmtools` role for the browser host (JOOXCR-694), the fleet rolling deploy with gates, rollback and status (JOOXCR-695), and adoption fixes that keep the `APP_KEY` padding and optional services and write the service sudoers (JOOXCR-692).
+- The shared embedding service with health, models and metrics endpoints and its systemd unit (JOOXCR-696), and `POST /v1/embeddings` with size limits and admission control (JOOXCR-697).
+- A crawl queue row whose job fails before it started is released at once instead of waiting for the reclaim window (JOOXCR-736).
+
+### Changed
+
+- The egress address of a fetch attempt is recorded by its method (`http` and `curl_impersonate` leave from the node, every other method from the browser host) and not only by the lane (JOOXCR-325).
+- A claim whose job has not started is reclaimed after at most 1.5 times the stale-claim timeout (22.5 minutes by default) instead of up to five hours behind a full queue, and an open rate alert that has had no sample for `javmeta_alerts.stale_event_hours` (24) hours closes without a message (JOOXCR-737).
+- The CI job "Lint and test" has 60 minutes (JOOXCR-735).
+- Raise `jooservices/crawlerx` to `^1.10.0` and `jooservices/client` to `^4.6.0`, declare `ext-mbstring` (the PHP images assert at build time that it is loaded) and update every other Composer and npm package to its latest release (JOOXCR-730, JOOXCR-732).
+- `jooservices/dto` stays at `^3.0`: `jooservices/laravel-logging` v4.0.0 requires DTO `^3.0` and `jooservices/laravel-notifications` v1.0.1 requires DTO `^3.2`, and neither has a release for DTO v4 yet (JOOXCR-730).
+- PHP stays on 8.5.13: the pinned phpredis 6.3.0 does not compile on PHP 8.6.0 (JOOXCR-730).
+- Remove two conditions that the newer PHPStan proves redundant (`BackfillPerformerNormalizationCommand::sameValue`, `PerformerIdentityMatcher`); behaviour is unchanged.
+
+### Removed
+
+- The retired legacy UI shell, `/ui-api`, `/ui-me` and `/ui-admin` routes, controllers, middleware and static assets (JOOXCR-728).
+
+### Database migrations
+
+Two migrations, applied by the deploy on the primary node:
+
+- `2026_11_28_000001_retire_backlog_depth_alert` closes every open `backlog_depth:*` alert without a recovery notice and deletes the `crawl.backlog_by_source_high` template.
+- `2026_12_09_000001_upgrade_entity_alert_notifications` adds the nullable column `notification_policy_events.warning_sent_at`, seeds the notification templates and updates the two entity success-rate templates only where they still hold the historical text.
+
+Rolling back to v1.2.1 needs no schema change: the previous code ignores the new column. The retired template is the exception: v1.2.1 still evaluates `backlog_depth` and would send it without its template, so after a rollback run the template seed that the v1.2.1 migrations use (`app(App\Services\Notifications\NotificationTemplateService::class)->seed()`) to restore it.
+
 ## [1.2.1] - 2026-12-08
 
 ### Fixed
@@ -18,7 +57,7 @@ One migration, `2026_12_08_000001_widen_movie_view_count_code`: it widens `movie
 
 ### Added
 
-- The new web UI: a React 19 and Mantine 9 application (`ui/`) in Vietnamese and English, served at the root of the site from `public/web` (JOOXCR-724, JOOXCR-725). Guests browse the public catalogue when the setting `ui_security.login_required` is off (while it is on, a guest sees only the sign-in page); the personal features need a signed-in user; the statistics, Command Center, settings and administration pages need an account (the last three an administrator). The legacy UI stays reachable at `/app` and its backend routes (`/ui-api`, `/ui-me`, `/ui-admin`) are unchanged; they are removed later (JOOXCR-728).
+- The new web UI: a React 19 and Mantine 9 application (`ui/`) in Vietnamese and English, served at the root of the site from `public/web` (JOOXCR-724, JOOXCR-725). Guests browse the public catalogue when the setting `ui_security.login_required` is off (while it is on, a guest sees only the sign-in page); the personal features need a signed-in user; the statistics, Command Center, settings and administration pages need an account (the last three an administrator).
 - The UI API `/api/v2` with 139 operations (contract `docs/api/openapi.yaml`, inventory of the existing API `docs/api/existing-api-inventory.md`): resources and HTTP verbs, `problem+json` errors, a cookie session with a CSRF header, the scopes guest, owner and admin, `ETag` and `If-Match` on settings, rate limits (JOOXCR-726). `/api/v1`, MCP, the media worker, the node endpoints, Ops and Horizon are unchanged; a regression test keeps every route and MCP tool that existed before.
 - PostgreSQL read models (`rm_movies`, `rm_performers`, `rm_perf_attr`) behind the catalogue lists, facets and search of the new UI, rebuilt every 20 minutes by the scheduled command `xcrawler:read-models:refresh` (atomic swap, one rebuild at a time).
 - The setting `observability.prometheus_url`: the address of Prometheus for the infrastructure page of the Command Center (empty: the page shows that nothing is connected).
@@ -44,7 +83,7 @@ Five migrations, all additive and applied by the deploy on the primary node:
 - `2026_11_27_060001_create_audit_log_and_setting_revisions` creates `audit_log` and `setting_revisions`.
 - `2026_11_27_070001_create_movie_view_counts` creates `movie_view_counts`.
 
-Rolling back to v1.1.1 needs no database change: the previous code ignores the new tables and columns and always sets `movie_code`. The new tables and columns stay in place after a rollback. The built UI in `public/web` also stays and is not served by the previous code (it redirects `/` to `/app`). The read models are rebuilt from the catalogue, so they can be dropped at any time.
+Rolling back to v1.1.1 needs no database change: the previous code ignores the new tables and columns and always sets `movie_code`. The new tables and columns stay in place after a rollback. The built UI in `public/web` also stays and is not served by the previous code (it redirects `/` to `/app`). The read models are rebuilt from the catalogue by `xcrawler:read-models:refresh`, but do not drop them: the catalogue queries of the new UI read them directly, so requests fail while a table is missing, and the scheduled refresh fails without `rm_perf_attr`, until the migration `2026_11_26_000001_create_ui_read_model_tables` creates the tables again.
 
 ## [1.1.1] - 2026-11-27
 
@@ -88,7 +127,7 @@ None. Rolling back to v1.1.0-rc.1 (the release running on the nodes today) needs
 
 ### Database migrations
 
-None. Rolling back to v1.0.0 needs no database change. The 14 new source rows created by the deploy stay in `sources` after a rollback. A row that an operator switched on stays on: run `php artisan crawler:source-toggle SLUG off --by=NAME` for each such source before rolling back if it must not run. Switching a source off stops only new dispatch: jobs already queued for it still fetch when a worker runs them, so let the queued work finish first (graceful worker drain, `docs/03-operations/deployment-automation-plan.md` TR-07).
+None. Rolling back to v1.0.0 needs no database change. The 14 new source rows created by the deploy stay in `sources` after a rollback. A row that an operator switched on stays on: run `php artisan crawler:source-toggle SLUG off --by=NAME` for each such source before rolling back if it must not run. Switching a source off stops its work: jobs already queued for it are not fetched, they stay queued until the source is switched on again and they are still queued after a rollback. If they must be processed before the rollback, switch the source on and let its queue finish first (graceful worker drain, `docs/03-operations/deployment-automation-plan.md` TR-07).
 
 ## [1.0.0] - 2026-11-15
 

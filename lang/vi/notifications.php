@@ -31,10 +31,15 @@ return  [
               'name' => 'Điều phối crawl bị trễ',
               'usage' => 'Gửi khi còn việc đến hạn nhưng chưa được điều phối.',
           ],
-         'crawl__backlog_by_source_high'
+         'crawl__backlog_age_high'
           => [
-              'name' => 'Hàng đợi của nguồn gần cạn',
-              'usage' => 'Gửi khi một nguồn còn rất ít việc đến hạn.',
+              'name' => 'Việc đến hạn của nguồn chờ quá lâu',
+              'usage' => 'Gửi khi việc đến hạn cũ nhất của một nguồn đang bật đã chờ quá lâu.',
+          ],
+         'crawl__backlog_growth_high'
+          => [
+              'name' => 'Hàng đợi của nguồn tăng quá nhanh',
+              'usage' => 'Gửi khi số việc đến hạn của một nguồn đang bật tăng quá nhiều trong một giờ.',
           ],
          'crawl__heartbeat_stale'
           => [
@@ -290,6 +295,16 @@ return  [
           => [
               'name' => 'Tỷ lệ crawl diễn viên thấp',
               'usage' => 'Cảnh báo tỷ lệ crawl diễn viên thấp theo loại dữ liệu.',
+          ],
+         'crawl__blocked_ratio_high__movies'
+          => [
+              'name' => 'Tỷ lệ yêu cầu crawl phim bị chặn cao',
+              'usage' => 'Cảnh báo khi tỷ lệ yêu cầu crawl phim bị chặn vượt ngưỡng.',
+          ],
+         'crawl__blocked_ratio_high__performers'
+          => [
+              'name' => 'Tỷ lệ yêu cầu crawl diễn viên bị chặn cao',
+              'usage' => 'Cảnh báo khi tỷ lệ yêu cầu crawl diễn viên bị chặn vượt ngưỡng.',
           ],
          'dependency__unreachable'
           => [

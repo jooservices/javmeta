@@ -15,12 +15,9 @@ final class GuestModeRoutePolicy
         'GET|HEAD api/health/live',
         'GET|HEAD api/openapi.json',
         'GET|HEAD api/v1/status',
-        'GET|HEAD app',
         'GET|HEAD login',
         'GET|HEAD metrics',
         'GET|HEAD node/join.sh',
-        'GET|HEAD ui-api/{path}',
-        'POST ui-api/movies/{code}/downloads/search',
         'GET|HEAD up',
     ];
 }

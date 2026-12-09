@@ -21,6 +21,7 @@ final class CrawlErrorCodeFailureClassTest extends TestCase
             'challenge is a real blocker' => [CrawlErrorCode::Challenge, CrawlFailureClass::RealBlocker],
             'blocked is a real blocker' => [CrawlErrorCode::Blocked, CrawlFailureClass::RealBlocker],
             'network is our own fault' => [CrawlErrorCode::Network, CrawlFailureClass::OwnFault],
+            'client abort is our own fault' => [CrawlErrorCode::ClientAbort, CrawlFailureClass::OwnFault],
             'timeout is our own fault' => [CrawlErrorCode::Timeout, CrawlFailureClass::OwnFault],
             'ssrf is our own fault' => [CrawlErrorCode::SsrfBlocked, CrawlFailureClass::OwnFault],
             'parse failure is a defect' => [CrawlErrorCode::ParseFailed, CrawlFailureClass::Defect],

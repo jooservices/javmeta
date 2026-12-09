@@ -9,6 +9,7 @@ use App\Services\Notifications\NotificationRenderer;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 
+/** @phpstan-import-type AlertSnapshot from AlertSnapshotReader */
 final class AlertEvaluationService
 {
     private const LAST_EVALUATED_KEY = 'javmeta:alerts:last-evaluated-at';
@@ -111,12 +112,12 @@ final class AlertEvaluationService
         }
 
         $this->persistEvent($event, ['channel_state' => $channelState]);
-        $message = $this->notificationMessage($rule, $condition);
+        $message = $this->notificationMessage($rule, $condition, initialWarning: $this->hasPendingEntityChannels($rule, $channelState, $dueChannels));
         $delivered = $this->dispatcher->dispatchChannels(
             $message['subject'],
             $message['body'],
             $message['context'],
-            onlyChannels: $dueChannels,
+            onlyChannels: $this->channelsForPendingEntityDelivery($rule, $channelState, $dueChannels),
         );
         if ($delivered !== []) {
             foreach ($delivered as $channel) {
@@ -126,11 +127,13 @@ final class AlertEvaluationService
         }
     }
 
-    /** @param array{attempts_by_source: array<string, array{attempts: int, successes: int, blocked: int}>, enabled_sources: list<string>, hot_sources: list<string>, due_by_source: array<string, int>, postgres_connections: int|null, dispatch_age_seconds: int|null, has_due_work: bool} $snapshot */
+    /** @param AlertSnapshot $snapshot */
     private function resolve(array &$event, string $rule, array $snapshot): void
     {
         $measurement = $this->rules->measurement($rule, $snapshot);
         if ($measurement === null && $this->needsRateSample($rule, $snapshot)) {
+            $this->closeIfStale($event);
+
             return;
         }
         $value = $measurement['value'] ?? (float) $event['value'];
@@ -156,6 +159,27 @@ final class AlertEvaluationService
         if ($templateKey !== null && $event['recovery_completed_at'] !== null) {
             app(\App\Services\Notifications\NotificationPolicyDispatcher::class)->resolveCause($templateKey, $rule);
         }
+    }
+
+    /**
+     * A rate alert that has had no sample for a whole day describes a state nobody can measure or act on any more, so it
+     * closes quietly instead of staying open (and counted as active) forever.
+     *
+     * @param array<string, mixed> $event
+     */
+    private function closeIfStale(array &$event): void
+    {
+        $startedAt = $event['started_at'] ?? null;
+        if ($startedAt === null) {
+            return;
+        }
+
+        $staleAfter = now()->subHours(max(1, (int) config('javmeta_alerts.stale_event_hours', 24)));
+        if (\Illuminate\Support\Carbon::parse($startedAt)->greaterThan($staleAfter)) {
+            return;
+        }
+
+        $this->persistEvent($event, ['resolved_at' => now(), 'recovery_completed_at' => now()]);
     }
 
     /** @param array{severity: string, value: float|int, threshold: float|int, context: array<string, mixed>} $condition */
@@ -247,19 +271,19 @@ final class AlertEvaluationService
         }
     }
 
-    /** @param array{attempts_by_source: array<string, array{attempts: int, successes: int, blocked: int}>, enabled_sources: list<string>, hot_sources: list<string>, due_by_source: array<string, int>, postgres_connections: int|null, dispatch_age_seconds: int|null, has_due_work: bool} $snapshot */
+    /** @param AlertSnapshot $snapshot */
     private function needsRateSample(string $rule, array $snapshot): bool
     {
         if (in_array($rule, ['success_rate', 'success_rate_critical', 'blocked_ratio'], true)) {
             return true;
         }
-        if (! str_starts_with($rule, 'source_success_rate:')) {
-            return false;
+        foreach (['source_success_rate:', 'backlog_growth:', 'success_rate:', 'blocked_ratio:'] as $prefix) {
+            if (str_starts_with($rule, $prefix)) {
+                return str_starts_with($prefix, 'success_rate:') || str_starts_with($prefix, 'blocked_ratio:') ? (bool) config('javmeta_alerts.entity_rules_enabled', true) : in_array(substr($rule, strlen($prefix)), $snapshot['enabled_sources'], true);
+            }
         }
 
-        $source = substr($rule, strlen('source_success_rate:'));
-
-        return in_array($source, $snapshot['enabled_sources'], true);
+        return false;
     }
 
     /** @return array<string, array<string, int>> */
@@ -293,7 +317,7 @@ final class AlertEvaluationService
     /** @param array{severity: string, value: float|int, threshold: float|int, context: array<string, mixed>} $condition
      *  @return array{subject: string, body: string, context: array<string, mixed>}
      */
-    private function notificationMessage(string $rule, array $condition, bool $resolved = false): array
+    private function notificationMessage(string $rule, array $condition, bool $resolved = false, bool $initialWarning = false): array
     {
         $context = $condition['context'] + [
             'alert_state' => $resolved ? 'resolved' : 'open',
@@ -302,6 +326,12 @@ final class AlertEvaluationService
             'value' => $condition['value'],
             'threshold' => $condition['threshold'],
         ];
+        if ($this->isEntityRule($rule)) {
+            $context['notification_entity_alert'] = true;
+            if (! $resolved && $initialWarning) {
+                $context['notification_initial_warning'] = true;
+            }
+        }
         $key = $this->messages->templateKey($rule);
         if ($key === null) {
             return ['subject' => '', 'body' => '', 'context' => $context];
@@ -345,5 +375,45 @@ final class AlertEvaluationService
     {
         $event = array_replace($event, $attributes);
         $this->repository->updateEvent((int) $event['id'], $attributes);
+    }
+
+    private function isEntityRule(string $rule): bool
+    {
+        return in_array($rule, ['success_rate:movies', 'success_rate:performers', 'blocked_ratio:movies', 'blocked_ratio:performers'], true);
+    }
+
+    /** @param array<string, array<string, int>> $channelState
+     *  @param list<string> $dueChannels
+     *  @return list<string>
+     */
+    private function pendingEntityChannels(string $rule, array $channelState, array $dueChannels): array
+    {
+        if (! $this->isEntityRule($rule)) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            $dueChannels,
+            static fn(string $channel): bool => ! is_numeric($channelState[$channel]['open_notified_at'] ?? null),
+        ));
+    }
+
+    /** @param array<string, array<string, int>> $channelState
+     *  @param list<string> $dueChannels
+     */
+    private function hasPendingEntityChannels(string $rule, array $channelState, array $dueChannels): bool
+    {
+        return $this->pendingEntityChannels($rule, $channelState, $dueChannels) !== [];
+    }
+
+    /** @param array<string, array<string, int>> $channelState
+     *  @param list<string> $dueChannels
+     *  @return list<string>
+     */
+    private function channelsForPendingEntityDelivery(string $rule, array $channelState, array $dueChannels): array
+    {
+        $pendingChannels = $this->pendingEntityChannels($rule, $channelState, $dueChannels);
+
+        return $pendingChannels !== [] ? $pendingChannels : $dueChannels;
     }
 }

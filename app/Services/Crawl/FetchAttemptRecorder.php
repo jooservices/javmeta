@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Crawl;
 
+use App\Enums\CrawlErrorCode;
 use App\Models\CrawlQueue;
 use App\Repositories\CrawlFetchAttemptServiceRepository;
 use App\Services\Observability\NodeEgressProbe;
@@ -25,6 +26,46 @@ final class FetchAttemptRecorder
             Log::warning('Failed to record fetch attempts.', ['exception' => $exception::class, 'queue_id' => $queue->id]);
 
             return null;
+        }
+    }
+
+    /**
+     * The worker gave up on a browser call that never returned an answer: the browser service may still be running it.
+     * One attempt row makes the abandoned call visible; its duration is the time the row was held by the worker.
+     * Nothing is recorded once the call has returned (its attempts are already stored): a timeout during normalization
+     * or delivery abandons no browser call.
+     */
+    public function recordClientAbort(CrawlQueue $queue): void
+    {
+        try {
+            $startedAt = $queue->started_at === null ? CarbonImmutable::now() : CarbonImmutable::parse($queue->started_at)->utc();
+            $repository = $this->attempts ?? app(CrawlFetchAttemptServiceRepository::class);
+            if ($queue->started_at !== null && $repository->hasAttemptSince($queue->id, $startedAt)) {
+                return;
+            }
+
+            $egress = app(NodeEgressProbe::class)->contextForLane('browser', 'browser');
+            $repository->insertAttempts([[
+                'created_at' => now(),
+                'source_slug' => $queue->source_slug,
+                'lane' => 'browser',
+                'crawl_queue_id' => $queue->id,
+                'kind' => $queue->kind,
+                'url_hash' => hash('sha256', $queue->url),
+                'method' => 'browser',
+                'started_at' => $startedAt,
+                'duration_ms' => min(2147483647, max(0, (int) $startedAt->diffInMilliseconds(now(), true))),
+                'http_status' => null,
+                'cf_mitigated' => null,
+                'outcome' => 'error',
+                'error_code' => CrawlErrorCode::ClientAbort->value,
+                'error' => 'The worker gave up before the browser service answered.',
+                'egress_ip' => $egress['egress_ip'],
+                'node' => $egress['node'],
+                'egress_kind' => $egress['egress_kind'],
+            ]]);
+        } catch (Throwable $exception) {
+            Log::warning('Failed to record a client abort.', ['exception' => $exception::class, 'queue_id' => $queue->id]);
         }
     }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands\Observability;
 
+use App\Repositories\CrawlQueueRepository;
 use App\Repositories\ObservabilityServiceRepository;
 use App\Models\ApiUsageLog;
 use App\Models\CrawlEvent;
@@ -14,19 +15,26 @@ use App\Models\Performer;
 use App\Models\ReviewFlag;
 use App\Models\Source;
 use App\Observability\OpenObserveClient;
+use App\Enums\CrawlErrorCode;
+use App\Observability\MetricFamilies;
 use App\Observability\MetricStreams;
 use App\Observability\NotificationMetrics;
 use App\Observability\NormalizationRejectionMetrics;
 use App\Observability\ResponseCacheMetrics;
 use App\Services\Alerts\AlertMetrics;
+use App\Services\Browser\BrowserHousekeeping;
 use App\Services\Archive\MongoArchiveWriteHealth;
 use App\Services\Crawl\CrawlerxFetchMethodPlan;
+use App\Services\Crawl\CrawlLaneService;
+use App\Services\Crawl\CrawlPriority;
 use App\Services\Crawl\CrawlStatsOperationalSampler;
 use App\Services\Crawl\FeedPoolDiagnostics;
+use App\Services\Crawl\SourceCoverage;
 use App\Services\Crawl\SourceGapPolicy;
 use App\Services\Crawl\SourceThrottle;
 use App\Services\Crawl\SourceCircuitBreaker;
 use App\Services\Health\CrawlDispatchHeartbeat;
+use App\Services\Observability\FleetMetrics;
 use App\Services\Search\ElasticsearchHttpClient;
 use App\Services\Search\ElasticsearchRequestHealth;
 use App\Services\Health\SourceScheduleFreshness;
@@ -92,26 +100,35 @@ final class PublishMetricsCommand extends Command
             return self::SUCCESS;
         }
 
+        $fleet = app(FleetMetrics::class);
         $points = array_merge(
-            $this->sourceMetrics($sourceFreshness, $gapPolicy, $throttle),
-            $this->queueMetrics(),
-            $feedPoolDiagnostics->metricPointsForMinute(CarbonImmutable::now()->startOfMinute()->subMinute()),
-            $this->crawlDispatchMetrics($dispatchHeartbeat),
-            $this->crawlEventMetrics(),
-            $this->fetchMethodMetrics($fetchMethodPlan),
-            $this->fetchEgressMetrics(),
-            $this->nodeEgressMetrics($egressProbe),
-            $this->browserEgressMetrics($egressProbe),
+            MetricFamilies::when('politeness', fn(): array => array_merge($this->sourceMetrics($sourceFreshness, $gapPolicy, $throttle), $fleet->politeness())),
+            MetricFamilies::when('queue', fn(): array => array_merge(
+                $this->queueMetrics(),
+                $this->coverageMetrics(),
+                $this->crawlDispatchMetrics($dispatchHeartbeat),
+                $this->crawlEventMetrics(),
+                $fleet->queue(),
+            )),
+            MetricFamilies::when('feed', static fn(): array => $feedPoolDiagnostics->metricPointsForMinute(CarbonImmutable::now()->startOfMinute()->subMinute())),
+            MetricFamilies::when('fetch', fn(): array => array_merge(
+                $this->fetchMethodMetrics($fetchMethodPlan),
+                $this->clientAbortMetrics(),
+                $this->fetchEgressMetrics(),
+                $fleet->fetch(),
+            )),
+            MetricFamilies::when('host', fn(): array => array_merge($this->nodeEgressMetrics($egressProbe), $fleet->host())),
+            MetricFamilies::when('browser', fn(): array => array_merge($this->browserEgressMetrics($egressProbe), $this->browserHousekeepingMetrics())),
+            // One point per run whatever the queue holds: its absence means the publisher or the pipeline stopped.
+            [['name' => MetricStreams::NAMES['metrics_heartbeat'], 'value' => 1]],
             $this->apiMetrics(),
-            $this->qualityMetrics(),
-            $this->crawlRunMetrics(),
-            $this->catalogMetrics(),
+            MetricFamilies::when('quality', fn(): array => array_merge($this->qualityMetrics(), $this->crawlRunMetrics(), $this->catalogMetrics(), $fleet->quality())),
             $this->failedJobMetrics(),
             $this->postgresCapacityMetrics(),
             $this->postgresConnectionBudgetMetrics($workerLayout, $connectionBudget),
             $this->alertMetricPoints($alertMetrics),
-            $this->horizonWorkerMetrics(),
-            $this->nodeMetrics($nodeSamples, $sampleAggregator),
+            MetricFamilies::when('workers', fn(): array => array_merge($this->horizonWorkerMetrics(), $fleet->workers(), $this->nodeMetrics($nodeSamples, $sampleAggregator, resources: false))),
+            MetricFamilies::when('host', fn(): array => $this->nodeMetrics($nodeSamples, $sampleAggregator, workers: false)),
             $reportMetrics->points(),
             [[
                 'name' => MetricStreams::NAMES['mongo_archive_write_failures'],
@@ -172,7 +189,7 @@ final class PublishMetricsCommand extends Command
                 'labels' => $labels,
             ];
             $age = $source->last_success_at !== null
-                ? max(0, now()->diffInSeconds($source->last_success_at))
+                ? max(0, (int) CarbonImmutable::parse($source->last_success_at)->diffInSeconds(now()))
                 : -1;
             $points[] = [
                 'name' => MetricStreams::NAMES['source_last_success_age_seconds'],
@@ -226,7 +243,7 @@ final class PublishMetricsCommand extends Command
     }
 
     /** @return list<array{name: string, value: float|int, labels: array<string, string>}> */
-    private function nodeMetrics(NodeSampleStore $samples, NodeSampleAggregator $aggregator): array
+    private function nodeMetrics(NodeSampleStore $samples, NodeSampleAggregator $aggregator, bool $resources = true, bool $workers = true): array
     {
         $now = CarbonImmutable::now();
         $nodes = $aggregator->aggregate(
@@ -237,11 +254,11 @@ final class PublishMetricsCommand extends Command
         );
         $points = [];
         foreach ($nodes as $node => $sample) {
-            foreach ([
+            foreach ($resources ? [
                 'cpu_latest' => 'node_cpu_percent',
                 'mem_available_bytes' => 'node_mem_available_bytes',
                 'disk_used_percent' => 'node_disk_used_percent',
-            ] as $field => $metric) {
+            ] : [] as $field => $metric) {
                 if (is_numeric($sample[$field] ?? null)) {
                     $points[] = [
                         'name' => MetricStreams::NAMES[$metric],
@@ -250,7 +267,7 @@ final class PublishMetricsCommand extends Command
                     ];
                 }
             }
-            foreach ((array) ($sample['workers']['lanes'] ?? []) as $lane => $counts) {
+            foreach ($workers ? (array) ($sample['workers']['lanes'] ?? []) : [] as $lane => $counts) {
                 foreach (['busy', 'idle', 'total'] as $state) {
                     $points[] = [
                         'name' => MetricStreams::NAMES['workers'],
@@ -258,6 +275,33 @@ final class PublishMetricsCommand extends Command
                         'labels' => ['node' => $node, 'lane' => (string) $lane, 'state' => $state],
                     ];
                 }
+            }
+        }
+
+        return $points;
+    }
+
+    /**
+     * Per enabled source: listing pages found and crawled, detail rows pending and done, the age of the last new item
+     * (-1 when the statistics hold none) and 1 when the figures show the source exhausted.
+     *
+     * @return list<array{name: string, value: float|int, labels?: array<string, string>}>
+     */
+    private function coverageMetrics(): array
+    {
+        $points = [];
+        foreach (app(SourceCoverage::class)->report() as $row) {
+            $labels = ['source_slug' => $row['source_slug']];
+            $values = [
+                'crawl_coverage_listing_discovered' => $row['listing_discovered'],
+                'crawl_coverage_listing_crawled' => $row['listing_crawled'],
+                'crawl_coverage_detail_pending' => $row['detail_pending'],
+                'crawl_coverage_detail_done' => $row['detail_done'],
+                'crawl_coverage_last_new_item_age_seconds' => $row['last_new_item_age_seconds'] ?? -1,
+                'crawl_coverage_exhausted' => $row['verdict'] === SourceCoverage::EXHAUSTED ? 1 : 0,
+            ];
+            foreach ($values as $name => $value) {
+                $points[] = ['name' => MetricStreams::NAMES[$name], 'value' => $value, 'labels' => $labels];
             }
         }
 
@@ -283,6 +327,19 @@ final class PublishMetricsCommand extends Command
             ];
         }
 
+        // Without lanes every source is direct work, so no source is left out.
+        $browserSources = (bool) config('javmeta_queues.lanes_enabled', true) ? app(CrawlLaneService::class)->browserSources() : [];
+        $depth = app(CrawlQueueRepository::class)->depthByPriority(new CrawlPriority(), $browserSources);
+        foreach ($depth as $level => $counts) {
+            foreach ($counts as $state => $total) {
+                $points[] = [
+                    'name' => MetricStreams::NAMES['crawl_queue_priority_depth'],
+                    'value' => $total,
+                    'labels' => ['priority' => $level, 'state' => $state],
+                ];
+            }
+        }
+
         $oldestClaimed = app(ObservabilityServiceRepository::class)->modelQuery(CrawlQueue::class)
             ->where('status', CrawlQueue::STATUS_CLAIMED)
             ->whereNotNull('claimed_at')
@@ -290,7 +347,7 @@ final class PublishMetricsCommand extends Command
             ->value('claimed_at');
         $points[] = [
             'name' => MetricStreams::NAMES['crawl_queue_claimed_age_seconds'],
-            'value' => $oldestClaimed !== null ? max(0, (int) now()->diffInSeconds($oldestClaimed)) : -1,
+            'value' => $oldestClaimed !== null ? max(0, (int) CarbonImmutable::parse($oldestClaimed)->diffInSeconds(now())) : -1,
         ];
 
         $avgAttempts = app(ObservabilityServiceRepository::class)->modelQuery(CrawlQueue::class)
@@ -452,6 +509,64 @@ final class PublishMetricsCommand extends Command
                     'labels' => ['source' => (string) $source->slug, 'method' => $method],
                 ];
             }
+        }
+
+        return $points;
+    }
+
+    /**
+     * The figures of the last crawler:browser-housekeeping run; a figure the run could not read is left out.
+     *
+     * @return list<array{name: string, value: float|int}>
+     */
+    private function browserHousekeepingMetrics(): array
+    {
+        $snapshot = app(BrowserHousekeeping::class)->snapshot();
+        if ($snapshot === null) {
+            return [];
+        }
+
+        $points = [];
+        foreach ([
+            'sessions_open' => 'browser_sessions_open',
+            'sessions_destroyed' => 'browser_sessions_destroyed',
+            'playwright_queued' => 'playwright_queued',
+            'playwright_active' => 'playwright_active',
+            'playwright_rss_mb' => 'playwright_rss_mb',
+        ] as $field => $metric) {
+            if ($snapshot[$field] !== null) {
+                $points[] = ['name' => MetricStreams::NAMES[$metric], 'value' => $snapshot[$field]];
+            }
+        }
+
+        return $points;
+    }
+
+    /**
+     * Browser calls the worker abandoned in the last minute, per source: each one may still be running in the browser
+     * service, so a rising figure is the first sign of a leak.
+     *
+     * @return list<array{name: string, value: float|int, labels?: array<string, string>}>
+     */
+    private function clientAbortMetrics(): array
+    {
+        if (! Schema::hasTable('crawl_fetch_attempts')) {
+            return [];
+        }
+
+        $points = [];
+        $rows = app(ObservabilityServiceRepository::class)->tableQuery('crawl_fetch_attempts')
+            ->where('created_at', '>=', now()->subMinute())
+            ->where('error_code', CrawlErrorCode::ClientAbort->value)
+            ->selectRaw('source_slug, COUNT(*) AS aborts')
+            ->groupBy('source_slug')
+            ->get();
+        foreach ($rows as $row) {
+            $points[] = [
+                'name' => MetricStreams::NAMES['fetch_client_abort'],
+                'value' => (int) $row->aborts,
+                'labels' => ['source' => (string) $row->source_slug],
+            ];
         }
 
         return $points;

@@ -1,6 +1,6 @@
 # Hướng dẫn sử dụng XCrawler
 
-Dành cho chủ sở hữu. Mở `/app` và đăng nhập bằng tài khoản được cấp. Dữ liệu là thông tin thu thập từ các nguồn; có thể thiếu, chậm hoặc khác nhau giữa các nguồn.
+For product behavior, open the React UI at `/` and sign in with the account provided. The data is collected from sources and may be incomplete, delayed, or differ between sources.
 
 | Mục trong menu | Hướng dẫn |
 | --- | --- |

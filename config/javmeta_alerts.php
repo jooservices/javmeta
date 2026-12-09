@@ -11,14 +11,24 @@ return [
     'channels' => ['telegram'],
     'evaluate_interval_seconds' => 60,
     'window_minutes' => 15,
+    // Hours after which an open rate alert that has had no sample is closed quietly.
+    'stale_event_hours' => 24,
+
     'success_rate_min_percent' => 85,
     'success_rate_critical_percent' => 70,
     'blocked_ratio_max_percent' => 10,
     'pg_connections_max' => 45,
     'postgres_connection_budget_warning_percent' => 75,
     'dispatch_age_max_seconds' => 60,
-    'backlog_due_min_per_hot_source' => 10,
+    // An enabled source whose oldest due item has waited longer than this many minutes is late (0 turns the rule off).
+    'backlog_age_max_minutes' => 1440,
+    // An enabled source whose due backlog grew by more than this many items over the last hour (0 turns the rule off).
+    'backlog_growth_max_per_hour' => 1000,
     'min_attempts_in_window' => 100,
+    'entity_rules_enabled' => true,
+    'entity_success_rate_min_percent' => null,
+    'entity_blocked_ratio_max_percent' => null,
+    'entity_min_attempts_in_window' => 50,
     'cooldown_minutes' => 30,
     'recovery_notice' => true,
     'recovery_retry_max_attempts' => 3,

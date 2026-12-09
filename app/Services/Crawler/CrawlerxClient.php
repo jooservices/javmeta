@@ -56,6 +56,9 @@ class CrawlerxClient
     /** Seconds kept free between the crawlerx deadline and the worker job timeout. */
     private const DEADLINE_MARGIN_SECONDS = 30;
 
+    /** @var array<string, mixed> queue_row_id and lane of the row being fetched through fetchQueueRow, for the structured log */
+    private array $rowTrace = [];
+
     public function fetchListing(string $sourceSlug, string $url): CrawlerxFetchResult
     {
         return $this->fetch($sourceSlug, $url, CrawlType::Listing);
@@ -83,15 +86,21 @@ class CrawlerxClient
 
     public function fetchQueueRow(CrawlQueue $row): CrawlerxFetchResult
     {
+        $trace = ['queue_row_id' => $row->id, 'lane' => $row->claimed_lane];
         if ($row->claimed_lane !== 'retry') {
-            return match ($row->kind) {
-                CrawlQueue::KIND_LISTING => $this->fetchListing($row->source_slug, $row->url),
-                CrawlQueue::KIND_DETAIL => $this->fetchDetail($row->source_slug, $row->url),
-                CrawlQueue::KIND_PERFORMER_LISTING => $this->fetchPerformerListing($row->source_slug, $row->url),
-                CrawlQueue::KIND_PERFORMER_DETAIL => $this->fetchPerformerDetail($row->source_slug, $row->url),
-                CrawlQueue::KIND_GALLERY => $this->fetchGallery($row->source_slug, $row->url),
-                default => CrawlerxFetchResult::failure(self::ERROR_PARSE_FAILED, 'Unsupported crawl queue kind.'),
-            };
+            $this->rowTrace = $trace;
+            try {
+                return match ($row->kind) {
+                    CrawlQueue::KIND_LISTING => $this->fetchListing($row->source_slug, $row->url),
+                    CrawlQueue::KIND_DETAIL => $this->fetchDetail($row->source_slug, $row->url),
+                    CrawlQueue::KIND_PERFORMER_LISTING => $this->fetchPerformerListing($row->source_slug, $row->url),
+                    CrawlQueue::KIND_PERFORMER_DETAIL => $this->fetchPerformerDetail($row->source_slug, $row->url),
+                    CrawlQueue::KIND_GALLERY => $this->fetchGallery($row->source_slug, $row->url),
+                    default => CrawlerxFetchResult::failure(self::ERROR_PARSE_FAILED, 'Unsupported crawl queue kind.'),
+                };
+            } finally {
+                $this->rowTrace = [];
+            }
         }
 
         $type = match ($row->kind) {
@@ -104,11 +113,14 @@ class CrawlerxClient
         };
         $profile = (array) config('javmeta_queues.retry.fetch_profile', []);
 
-        return $this->fetch($row->source_slug, $row->url, $type, $profile);
+        return $this->fetch($row->source_slug, $row->url, $type, $profile, $trace);
     }
 
-    /** @param array<string, mixed> $retryProfile */
-    private function fetch(string $sourceSlug, string $url, CrawlType $type, array $retryProfile = []): CrawlerxFetchResult
+    /**
+     * @param array<string, mixed> $retryProfile
+     * @param array<string, mixed> $trace queue_row_id and lane of the row being fetched, for the structured log
+     */
+    private function fetch(string $sourceSlug, string $url, CrawlType $type, array $retryProfile = [], array $trace = []): CrawlerxFetchResult
     {
         $started = hrtime(true);
         $useProfile = $retryProfile !== [];
@@ -138,6 +150,7 @@ class CrawlerxClient
             $result->errorCode,
             $result->attempts,
             [
+                ...($trace === [] ? $this->rowTrace : $trace),
                 'url' => $url,
                 'error_message' => $result->errorMessage,
                 'retryable' => $result->retryable,

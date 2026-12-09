@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\Alerts;
 
+/** @phpstan-import-type AlertSnapshot from AlertSnapshotReader */
 final class AlertRuleEvaluator
 {
     /**
-     * @param array{attempts_by_source: array<string, array{attempts: int, successes: int, blocked: int}>, enabled_sources: list<string>, hot_sources: list<string>, due_by_source: array<string, int>, postgres_connections: int|null, dispatch_age_seconds: int|null, has_due_work: bool} $snapshot
+     * @param AlertSnapshot $snapshot
      * @return array{value: float|int, threshold: float|int, context: array<string, mixed>}|null
      */
     public function measurement(string $rule, array $snapshot): ?array
@@ -18,9 +19,13 @@ final class AlertRuleEvaluator
         }
 
         return match ($rule) {
-            'success_rate' => $this->globalRateMeasurement($snapshot, 'successes', 'success_rate_min_percent'),
+            'success_rate' => $source === null
+                ? $this->globalRateMeasurement($snapshot, 'successes', 'success_rate_min_percent')
+                : $this->entityRateMeasurement($source, 'successes', true, $snapshot),
             'success_rate_critical' => $this->globalRateMeasurement($snapshot, 'successes', 'success_rate_critical_percent'),
-            'blocked_ratio' => $this->globalRateMeasurement($snapshot, 'blocked', 'blocked_ratio_max_percent'),
+            'blocked_ratio' => $source === null
+                ? $this->globalRateMeasurement($snapshot, 'blocked', 'blocked_ratio_max_percent')
+                : $this->entityRateMeasurement($source, 'blocked', false, $snapshot),
             'source_success_rate' => $this->sourceRateMeasurement($source, $snapshot),
             'postgres_connections' => $snapshot['postgres_connections'] === null ? null : [
                 'value' => $snapshot['postgres_connections'],
@@ -36,17 +41,14 @@ final class AlertRuleEvaluator
                     'due_items' => array_sum($snapshot['due_by_source']),
                 ],
             ],
-            'backlog_depth' => $source === null || ! in_array($source, $snapshot['hot_sources'], true) ? null : [
-                'value' => $snapshot['due_by_source'][$source] ?? 0,
-                'threshold' => max(0, (int) config('javmeta_alerts.backlog_due_min_per_hot_source', 10)),
-                'context' => ['source_slug' => $source],
-            ],
+            'backlog_age' => $this->backlogAgeMeasurement($source, $snapshot),
+            'backlog_growth' => $this->backlogGrowthMeasurement($source, $snapshot),
             default => null,
         };
     }
 
     /**
-     * @param array{attempts_by_source: array<string, array{attempts: int, successes: int, blocked: int}>, enabled_sources: list<string>, hot_sources: list<string>, due_by_source: array<string, int>, postgres_connections: int|null, dispatch_age_seconds: int|null, has_due_work: bool} $snapshot
+     * @param AlertSnapshot $snapshot
      * @return array<string, array{severity: string, value: float|int, threshold: float|int, context: array<string, mixed>}>
      */
     public function evaluate(array $snapshot): array
@@ -75,14 +77,47 @@ final class AlertRuleEvaluator
         }
 
         $this->sourceSuccessRules($snapshot, $minimumAttempts, $successThreshold, $rules);
+        $this->entityRules($snapshot, $rules);
         $this->capacityRules($snapshot, $rules);
         $this->backlogRules($snapshot, $rules);
 
         return $rules;
     }
 
+    /** @param AlertSnapshot $snapshot
+     *  @param array<string, array{severity: string, value: float|int, threshold: float|int, context: array<string, mixed>}> $rules
+     */
+    private function entityRules(array $snapshot, array &$rules): void
+    {
+        if (! (bool) config('javmeta_alerts.entity_rules_enabled', true)) {
+            return;
+        }
+
+        foreach (['movies', 'performers'] as $entity) {
+            $stats = $snapshot['attempts_by_entity'][$entity] ?? null;
+            if ($stats === null) {
+                continue;
+            }
+
+            $settings = $this->entitySettings($entity, $stats['attempts']);
+            if ($stats['attempts'] < $settings['minimum_attempts']) {
+                continue;
+            }
+
+            $successRate = $this->percentage($stats['successes'], $stats['attempts']);
+            if ($successRate < $settings['success_threshold']) {
+                $rules['success_rate:' . $entity] = $this->condition($successRate, $settings['success_threshold'], $settings['context']);
+            }
+
+            $blockedRate = $this->percentage($stats['blocked'], $stats['attempts']);
+            if ($blockedRate > $settings['blocked_threshold']) {
+                $rules['blocked_ratio:' . $entity] = $this->condition($blockedRate, $settings['blocked_threshold'], $settings['context']);
+            }
+        }
+    }
+
     /**
-     * @param array{attempts_by_source: array<string, array{attempts: int, successes: int, blocked: int}>, enabled_sources: list<string>, hot_sources: list<string>, due_by_source: array<string, int>, postgres_connections: int|null, dispatch_age_seconds: int|null, has_due_work: bool} $snapshot
+     * @param AlertSnapshot $snapshot
      * @param array<string, array{severity: string, value: float|int, threshold: float|int, context: array<string, mixed>}> $rules
      */
     private function sourceSuccessRules(array $snapshot, int $minimumAttempts, float $threshold, array &$rules): void
@@ -105,7 +140,7 @@ final class AlertRuleEvaluator
     }
 
     /**
-     * @param array{attempts_by_source: array<string, array{attempts: int, successes: int, blocked: int}>, enabled_sources: list<string>, hot_sources: list<string>, due_by_source: array<string, int>, postgres_connections: int|null, dispatch_age_seconds: int|null, has_due_work: bool} $snapshot
+     * @param AlertSnapshot $snapshot
      * @param array<string, array{severity: string, value: float|int, threshold: float|int, context: array<string, mixed>}> $rules
      */
     private function capacityRules(array $snapshot, array &$rules): void
@@ -127,22 +162,81 @@ final class AlertRuleEvaluator
     }
 
     /**
-     * @param array{attempts_by_source: array<string, array{attempts: int, successes: int, blocked: int}>, enabled_sources: list<string>, hot_sources: list<string>, due_by_source: array<string, int>, postgres_connections: int|null, dispatch_age_seconds: int|null, has_due_work: bool} $snapshot
+     * A source that is caught up raises nothing: the rules look at work that is late (the oldest due item) or that piles up
+     * (the backlog growing), never at how little there is. Only enabled sources are judged; a switched-off source keeps its
+     * stranded rows without alerting.
+     *
+     * @param AlertSnapshot $snapshot
      * @param array<string, array{severity: string, value: float|int, threshold: float|int, context: array<string, mixed>}> $rules
      */
     private function backlogRules(array $snapshot, array &$rules): void
     {
-        $threshold = max(0, (int) config('javmeta_alerts.backlog_due_min_per_hot_source', 10));
-        if ($threshold === 0) {
-            return;
-        }
+        $maximumAge = max(0, (int) config('javmeta_alerts.backlog_age_max_minutes', 1440));
+        $maximumGrowth = max(0, (int) config('javmeta_alerts.backlog_growth_max_per_hour', 1000));
 
-        foreach ($snapshot['hot_sources'] as $source) {
-            $due = $snapshot['due_by_source'][$source] ?? 0;
-            if ($due < $threshold) {
-                $rules['backlog_depth:' . $source] = $this->condition($due, $threshold, ['source_slug' => $source]);
+        foreach ($snapshot['enabled_sources'] as $source) {
+            $age = $this->oldestDueMinutes($snapshot, $source);
+            if ($maximumAge > 0 && $age > $maximumAge) {
+                $rules['backlog_age:' . $source] = $this->condition($age, $maximumAge, $this->backlogContext($snapshot, $source));
+            }
+
+            $growth = $snapshot['due_growth_per_hour_by_source'][$source] ?? 0;
+            if ($maximumGrowth > 0 && $growth > $maximumGrowth) {
+                $rules['backlog_growth:' . $source] = $this->condition($growth, $maximumGrowth, $this->backlogContext($snapshot, $source));
             }
         }
+    }
+
+    /**
+     * @param AlertSnapshot $snapshot
+     * @return array{value: int, threshold: int, context: array<string, mixed>}|null
+     */
+    private function backlogAgeMeasurement(?string $source, array $snapshot): ?array
+    {
+        if ($source === null || ! in_array($source, $snapshot['enabled_sources'], true)) {
+            return null;
+        }
+
+        return [
+            'value' => $this->oldestDueMinutes($snapshot, $source),
+            'threshold' => max(0, (int) config('javmeta_alerts.backlog_age_max_minutes', 1440)),
+            'context' => $this->backlogContext($snapshot, $source),
+        ];
+    }
+
+    /**
+     * @param AlertSnapshot $snapshot
+     * @return array{value: int, threshold: int, context: array<string, mixed>}|null
+     */
+    private function backlogGrowthMeasurement(?string $source, array $snapshot): ?array
+    {
+        if ($source === null || ! in_array($source, $snapshot['enabled_sources'], true)) {
+            return null;
+        }
+
+        $threshold = max(0, (int) config('javmeta_alerts.backlog_growth_max_per_hour', 1000));
+        $growth = $snapshot['due_growth_per_hour_by_source'][$source] ?? null;
+        if ($growth === null && $threshold > 0) {
+            // No history yet (a flushed cache): the growth is unknown, which is not the same as no growth.
+            return null;
+        }
+
+        return ['value' => $growth ?? 0, 'threshold' => $threshold, 'context' => $this->backlogContext($snapshot, $source)];
+    }
+
+    /** @param AlertSnapshot $snapshot */
+    private function oldestDueMinutes(array $snapshot, string $source): int
+    {
+        return intdiv($snapshot['oldest_due_age_by_source'][$source] ?? 0, 60);
+    }
+
+    /**
+     * @param AlertSnapshot $snapshot
+     * @return array{source_slug: string, due_items: int}
+     */
+    private function backlogContext(array $snapshot, string $source): array
+    {
+        return ['source_slug' => $source, 'due_items' => $snapshot['due_by_source'][$source] ?? 0];
     }
 
     /** @param array<string, mixed> $context
@@ -159,7 +253,7 @@ final class AlertRuleEvaluator
     }
 
     /**
-     * @param array{attempts_by_source: array<string, array{attempts: int, successes: int, blocked: int}>, enabled_sources: list<string>, hot_sources: list<string>, due_by_source: array<string, int>, postgres_connections: int|null, dispatch_age_seconds: int|null, has_due_work: bool} $snapshot
+     * @param AlertSnapshot $snapshot
      * @return array{value: float, threshold: float, context: array<string, mixed>}|null
      */
     private function globalRateMeasurement(array $snapshot, string $numerator, string $thresholdKey): ?array
@@ -179,7 +273,7 @@ final class AlertRuleEvaluator
     }
 
     /**
-     * @param array{attempts_by_source: array<string, array{attempts: int, successes: int, blocked: int}>, enabled_sources: list<string>, hot_sources: list<string>, due_by_source: array<string, int>, postgres_connections: int|null, dispatch_age_seconds: int|null, has_due_work: bool} $snapshot
+     * @param AlertSnapshot $snapshot
      * @return array{value: float, threshold: float, context: array<string, mixed>}|null
      */
     private function sourceRateMeasurement(?string $source, array $snapshot): ?array
@@ -203,8 +297,48 @@ final class AlertRuleEvaluator
         ];
     }
 
+    /** @param AlertSnapshot $snapshot
+     *  @return array{value: float, threshold: float, context: array<string, mixed>}|null
+     */
+    private function entityRateMeasurement(string $entity, string $numerator, bool $success, array $snapshot): ?array
+    {
+        if (! (bool) config('javmeta_alerts.entity_rules_enabled', true) || ! in_array($entity, ['movies', 'performers'], true)) {
+            return null;
+        }
+        $stats = $snapshot['attempts_by_entity'][$entity] ?? null;
+        if ($stats === null) {
+            return null;
+        }
+
+        $settings = $this->entitySettings($entity, $stats['attempts']);
+        if ($stats['attempts'] < $settings['minimum_attempts']) {
+            return null;
+        }
+
+        return [
+            'value' => $this->percentage($stats[$numerator], $stats['attempts']),
+            'threshold' => $success ? $settings['success_threshold'] : $settings['blocked_threshold'],
+            'context' => $settings['context'],
+        ];
+    }
+
+    /** @return array{minimum_attempts: int, success_threshold: float, blocked_threshold: float, context: array{entity: string, attempts: int, window_minutes: int}} */
+    private function entitySettings(string $entity, int $attempts): array
+    {
+        return [
+            'minimum_attempts' => max(1, (int) config('javmeta_alerts.entity_min_attempts_in_window', 50)),
+            'success_threshold' => (float) (config('javmeta_alerts.entity_success_rate_min_percent') ?? config('javmeta_alerts.success_rate_min_percent', 85)),
+            'blocked_threshold' => (float) (config('javmeta_alerts.entity_blocked_ratio_max_percent') ?? config('javmeta_alerts.blocked_ratio_max_percent', 10)),
+            'context' => [
+                'entity' => $entity,
+                'attempts' => $attempts,
+                'window_minutes' => max(1, (int) config('javmeta_alerts.window_minutes', 15)),
+            ],
+        ];
+    }
+
     /**
-     * @param array{attempts_by_source: array<string, array{attempts: int, successes: int, blocked: int}>, enabled_sources: list<string>, hot_sources: list<string>, due_by_source: array<string, int>, postgres_connections: int|null, dispatch_age_seconds: int|null, has_due_work: bool} $snapshot
+     * @param AlertSnapshot $snapshot
      * @return array{window_minutes: int, top_sources: list<string>}
      */
     private function rateContext(array $snapshot, int $minimumAttempts): array

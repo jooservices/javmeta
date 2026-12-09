@@ -13,6 +13,7 @@ use App\Observability\Sentry\CrawlFailureReporter;
 use App\Observability\ObservabilityEmitter;
 use App\Models\Source;
 use App\Services\Crawl\CrawlQueueService;
+use App\Services\Crawl\FetchAttemptRecorder;
 use App\Services\Crawl\SourceActivityRecorder;
 use App\Services\Crawl\SourceThrottle;
 use App\Services\Crawl\TitleFailureTracker;
@@ -111,13 +112,25 @@ trait HandlesCrawlQueueRow
         $row = app(CrawlQueueRepository::class)->modelQuery(CrawlQueue::class)->find($this->crawlQueueId);
         if (! $row instanceof CrawlQueue
             || $row->status !== CrawlQueue::STATUS_CLAIMED
-            || $row->started_at === null
             || (($this->claimToken ?? null) !== null && $row->locked_by !== $this->claimToken)) {
+            return;
+        }
+
+        if ($row->started_at === null) {
+            // The job failed before it marked the row started (for example the database restarted): without this the
+            // claim would wait for the long backlog window of the unstarted claims.
+            if (($this->claimToken ?? null) !== null) {
+                app(CrawlQueueService::class)->releaseUnstartedClaim($row);
+            }
+
             return;
         }
 
         $timedOut = $exception instanceof TimeoutExceededException;
         $errorCode = $timedOut ? CrawlErrorCode::Timeout : CrawlErrorCode::WorkerFailed;
+        if ($timedOut && $row->getAttribute('claimed_lane') === 'browser') {
+            app(FetchAttemptRecorder::class)->recordClientAbort($row);
+        }
         $this->markFailed(
             $row,
             $errorCode,

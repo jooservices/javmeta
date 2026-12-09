@@ -1,0 +1,11 @@
+[Unit]
+Description=Publish the node public egress IP as Prometheus metrics
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=TEXTFILE_DIR=@TEXTFILE_DIR@
+ExecStart=/usr/local/bin/xcrawler-egress-probe
+NoNewPrivileges=true
+PrivateTmp=true

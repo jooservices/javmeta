@@ -7,6 +7,8 @@ namespace Tests\Feature\Observability;
 use App\Console\Commands\Observability\PublishMetricsCommand;
 use App\Models\CrawlEvent;
 use App\Models\CrawlQueue;
+use App\Models\Movie;
+use App\Models\MovieSource;
 use App\Models\Source;
 use App\Observability\MetricStreams;
 use App\Services\Archive\MongoArchiveWriteHealth;
@@ -187,6 +189,96 @@ final class PublishMetricsCommandTest extends TestCase
         foreach ($retryPoints as $point) {
             self::assertSame('clean-egress', $point['labels']['egress']);
         }
+    }
+
+    public function test_queue_metrics_publish_the_due_and_claimed_rows_of_every_priority_level(): void
+    {
+        config()->set([
+            'javmeta_queues.browser_sources' => ['bro'],
+            'javmeta_queues.priority.high_sources' => ['vip'],
+            'javmeta_queues.priority.low_sources' => ['bulk'],
+            'javmeta_queues.priority.recrawl_is_low' => true,
+        ]);
+        $due = ['status' => CrawlQueue::STATUS_PENDING, 'next_attempt_at' => now()->subMinute()];
+        CrawlQueue::factory()->create([...$due, 'source_slug' => 'vip']);
+        CrawlQueue::factory()->count(2)->create([...$due, 'source_slug' => 'plain']);
+        CrawlQueue::factory()->create([...$due, 'source_slug' => 'plain', 'is_recrawl' => true]);
+        CrawlQueue::factory()->create([...$due, 'source_slug' => 'bulk']);
+        CrawlQueue::factory()->create(['source_slug' => 'bulk', 'status' => CrawlQueue::STATUS_CLAIMED, 'claimed_lane' => 'direct']);
+        CrawlQueue::factory()->create(['source_slug' => 'plain', 'status' => CrawlQueue::STATUS_PENDING, 'next_attempt_at' => now()->addHour()]);
+        CrawlQueue::factory()->create([...$due, 'source_slug' => 'bro']);
+        CrawlQueue::factory()->create(['source_slug' => 'vip', 'status' => CrawlQueue::STATUS_RETRY_PENDING]);
+        CrawlQueue::factory()->create(['source_slug' => 'vip', 'status' => CrawlQueue::STATUS_CLAIMED, 'claimed_lane' => 'retry']);
+
+        $method = new ReflectionMethod(PublishMetricsCommand::class, 'queueMetrics');
+        /** @var list<array{name: string, value: float|int, labels?: array<string, string>}> $points */
+        $points = $method->invoke(app(PublishMetricsCommand::class));
+        $byLevel = collect($points)->where('name', MetricStreams::NAMES['crawl_queue_priority_depth'])
+            ->mapWithKeys(static fn(array $point): array => [$point['labels']['priority'] . ':' . $point['labels']['state'] => $point['value']])
+            ->all();
+
+        self::assertSame(
+            ['high:due' => 1, 'high:claimed' => 0, 'normal:due' => 2, 'normal:claimed' => 0, 'low:due' => 2, 'low:claimed' => 1],
+            $byLevel,
+            'Only the direct lane counts: not the browser source, the retry rows or the row due in an hour; a recrawl is low.',
+        );
+    }
+
+    public function test_the_priority_metrics_count_every_source_when_the_lanes_are_switched_off(): void
+    {
+        config()->set([
+            'javmeta_queues.lanes_enabled' => false,
+            'javmeta_queues.browser_sources' => ['bro'],
+            'javmeta_queues.priority.high_sources' => [],
+            'javmeta_queues.priority.low_sources' => [],
+        ]);
+        CrawlQueue::factory()->create(['source_slug' => 'bro', 'status' => CrawlQueue::STATUS_PENDING, 'next_attempt_at' => now()->subMinute()]);
+        CrawlQueue::factory()->create(['source_slug' => 'bro', 'status' => CrawlQueue::STATUS_CLAIMED, 'claimed_lane' => 'direct']);
+
+        $method = new ReflectionMethod(PublishMetricsCommand::class, 'queueMetrics');
+        /** @var list<array{name: string, value: float|int, labels?: array<string, string>}> $points */
+        $points = $method->invoke(app(PublishMetricsCommand::class));
+        $normal = collect($points)->where('name', MetricStreams::NAMES['crawl_queue_priority_depth'])
+            ->filter(static fn(array $point): bool => $point['labels']['priority'] === 'normal')
+            ->mapWithKeys(static fn(array $point): array => [$point['labels']['state'] => $point['value']])->all();
+
+        self::assertSame(['due' => 1, 'claimed' => 1], $normal, 'Without lanes a browser source is direct work.');
+    }
+
+    public function test_coverage_metrics_are_published_for_every_enabled_source(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-28 12:00:00'));
+        config()->set('javmeta_queues.coverage_exhausted_after_days', 7);
+        Source::factory()->create(['slug' => 'alpha', 'enabled' => true]);
+        Source::factory()->create(['slug' => 'quiet', 'enabled' => true]);
+        foreach ([['listing', 'done'], ['listing', 'done'], ['detail', 'done'], ['detail', 'pending']] as $index => [$kind, $status]) {
+            CrawlQueue::factory()->create(['source_slug' => 'alpha', 'kind' => $kind, 'status' => $status, 'url' => 'https://example.test/alpha/' . $index]);
+        }
+        $movie = Movie::factory()->create(['first_seen_at' => now()->subHours(5)]);
+        MovieSource::query()->create(['movie_id' => $movie->id, 'site_slug' => 'alpha', 'mongo_id' => 'm1', 'source_url' => 'https://example.test/alpha/1', 'source_code' => 'C-1', 'crawled_at' => now()]);
+
+        $method = new ReflectionMethod(PublishMetricsCommand::class, 'coverageMetrics');
+        /** @var list<array{name: string, value: float|int, labels?: array<string, string>}> $points */
+        $points = $method->invoke(app(PublishMetricsCommand::class));
+        $value = static function (string $name, string $source) use ($points): float|int|null {
+            foreach ($points as $point) {
+                if ($point['name'] === MetricStreams::NAMES[$name] && ($point['labels']['source_slug'] ?? null) === $source) {
+                    return $point['value'];
+                }
+            }
+
+            return null;
+        };
+
+        self::assertSame(2, $value('crawl_coverage_listing_discovered', 'alpha'));
+        self::assertSame(2, $value('crawl_coverage_listing_crawled', 'alpha'));
+        self::assertSame(1, $value('crawl_coverage_detail_pending', 'alpha'));
+        self::assertSame(1, $value('crawl_coverage_detail_done', 'alpha'));
+        self::assertSame(5 * 3600, $value('crawl_coverage_last_new_item_age_seconds', 'alpha'));
+        self::assertSame(0, $value('crawl_coverage_exhausted', 'alpha'));
+        self::assertSame(-1, $value('crawl_coverage_last_new_item_age_seconds', 'quiet'), 'No new item in the statistics is -1.');
+        self::assertSame(0, $value('crawl_coverage_listing_discovered', 'quiet'));
+        self::assertSame(0, $value('crawl_coverage_exhausted', 'quiet'));
     }
 
     public function test_command_publishes_feed_pool_diagnostics_metrics_from_the_previous_minute(): void
@@ -383,6 +475,149 @@ final class PublishMetricsCommandTest extends TestCase
                 && $metricValue('javmeta_fetch_method_preference', ['source' => 'javbus', 'method' => 'flaresolverr']) === 1.0
                 && $metricValue('javmeta_fetch_method_preference', ['source' => 'javbus', 'method' => 'playwright']) === 0.0
                 && $metricValue('javmeta_playwright_slot_busy_ratio', []) === 0.25;
+        });
+    }
+
+    public function test_command_publishes_a_heartbeat_even_when_the_queue_is_empty(): void
+    {
+        config()->set([
+            'openobserve.enabled' => true,
+            'openobserve.url' => 'http://openobserve.test',
+            'openobserve.org' => 'default',
+            'openobserve.email' => 'root@javmeta.local',
+            'openobserve.password' => 'secret',
+            'openobserve.timeout' => 1,
+        ]);
+        Http::fake(['openobserve.test/*' => Http::response(['code' => 200], 200)]);
+
+        $this->artisan('obs:publish-metrics')->assertSuccessful();
+
+        Http::assertSent(static function ($request): bool {
+            foreach ($request->data()['resourceMetrics'][0]['scopeMetrics'][0]['metrics'] ?? [] as $metric) {
+                if (($metric['name'] ?? null) === 'javmeta_metrics_heartbeat') {
+                    return (float) ($metric['gauge']['dataPoints'][0]['asDouble'] ?? 0) === 1.0;
+                }
+            }
+
+            return false;
+        });
+    }
+
+    public function test_command_publishes_abandoned_browser_calls_per_source(): void
+    {
+        Source::factory()->create(['slug' => 'javbus', 'enabled' => true]);
+        $row = static fn(string $code, string $hash): array => [
+            'created_at' => now()->subSeconds(5),
+            'source_slug' => 'javbus',
+            'crawl_queue_id' => null,
+            'url_hash' => str_repeat($hash, 64),
+            'method' => 'browser',
+            'started_at' => now()->subSeconds(100),
+            'duration_ms' => 95_000,
+            'http_status' => null,
+            'cf_mitigated' => null,
+            'outcome' => 'error',
+            'error_code' => $code,
+            'error' => null,
+        ];
+        DB::table('crawl_fetch_attempts')->insert([$row('client_abort', 'a'), $row('client_abort', 'b'), $row('timeout', 'c')]);
+        config()->set([
+            'openobserve.enabled' => true,
+            'openobserve.url' => 'http://openobserve.test',
+            'openobserve.org' => 'default',
+            'openobserve.email' => 'root@javmeta.local',
+            'openobserve.password' => 'secret',
+            'openobserve.timeout' => 1,
+        ]);
+        Http::fake(['openobserve.test/*' => Http::response(['code' => 200], 200)]);
+
+        $this->artisan('obs:publish-metrics')->assertSuccessful();
+
+        Http::assertSent(static function ($request): bool {
+            if (! str_contains($request->url(), '/v1/metrics')) {
+                return false;
+            }
+            foreach ($request->data()['resourceMetrics'][0]['scopeMetrics'][0]['metrics'] ?? [] as $metric) {
+                if (($metric['name'] ?? null) === 'javmeta_fetch_client_abort') {
+                    $point = $metric['gauge']['dataPoints'][0] ?? [];
+
+                    return (float) ($point['asDouble'] ?? -1) === 2.0;
+                }
+            }
+
+            return false;
+        });
+    }
+
+    public function test_the_age_metrics_count_the_seconds_since_the_event_and_not_zero(): void
+    {
+        $source = Source::factory()->create(['slug' => 'javbus', 'enabled' => true]);
+        $source->forceFill(['last_success_at' => now()->subMinutes(10)])->save();
+        $row = CrawlQueue::factory()->create(['status' => CrawlQueue::STATUS_CLAIMED, 'claimed_at' => now()->subMinutes(5), 'started_at' => now()->subMinutes(5)]);
+        config()->set([
+            'openobserve.enabled' => true,
+            'openobserve.url' => 'http://openobserve.test',
+            'openobserve.org' => 'default',
+            'openobserve.email' => 'root@javmeta.local',
+            'openobserve.password' => 'secret',
+            'openobserve.timeout' => 1,
+        ]);
+        Http::fake(['openobserve.test/*' => Http::response(['code' => 200], 200)]);
+
+        $this->artisan('obs:publish-metrics')->assertSuccessful();
+
+        Http::assertSent(static function ($request): bool {
+            if (! str_contains($request->url(), '/v1/metrics')) {
+                return false;
+            }
+            $values = [];
+            foreach ($request->data()['resourceMetrics'][0]['scopeMetrics'][0]['metrics'] ?? [] as $metric) {
+                $values[$metric['name'] ?? ''] = (float) ($metric['gauge']['dataPoints'][0]['asDouble'] ?? -1);
+            }
+
+            return abs(($values['javmeta_source_last_success_age_seconds'] ?? 0) - 600) <= 5
+                && abs(($values['javmeta_crawl_queue_claimed_age_seconds'] ?? 0) - 300) <= 5;
+        });
+        self::assertNotNull($row);
+    }
+
+    public function test_command_publishes_the_last_browser_housekeeping_figures(): void
+    {
+        Cache::setDefaultDriver('array');
+        Cache::put('browser_housekeeping.snapshot', [
+            'at' => now()->timestamp,
+            'sessions_open' => 3,
+            'sessions_destroyed' => 2,
+            'playwright_queued' => 4,
+            'playwright_active' => null,
+            'playwright_rss_mb' => 250.5,
+        ], 600);
+        config()->set([
+            'openobserve.enabled' => true,
+            'openobserve.url' => 'http://openobserve.test',
+            'openobserve.org' => 'default',
+            'openobserve.email' => 'root@javmeta.local',
+            'openobserve.password' => 'secret',
+            'openobserve.timeout' => 1,
+        ]);
+        Http::fake(['openobserve.test/*' => Http::response(['code' => 200], 200)]);
+
+        $this->artisan('obs:publish-metrics')->assertSuccessful();
+
+        Http::assertSent(static function ($request): bool {
+            if (! str_contains($request->url(), '/v1/metrics')) {
+                return false;
+            }
+            $values = [];
+            foreach ($request->data()['resourceMetrics'][0]['scopeMetrics'][0]['metrics'] ?? [] as $metric) {
+                $values[$metric['name'] ?? ''] = (float) ($metric['gauge']['dataPoints'][0]['asDouble'] ?? -1);
+            }
+
+            return ($values['javmeta_browser_sessions_open'] ?? null) === 3.0
+                && ($values['javmeta_browser_sessions_destroyed'] ?? null) === 2.0
+                && ($values['javmeta_playwright_queued'] ?? null) === 4.0
+                && ($values['javmeta_playwright_rss_mb'] ?? null) === 250.5
+                && ! array_key_exists('javmeta_playwright_active', $values);
         });
     }
 

@@ -53,7 +53,7 @@ final class NotificationPolicyDispatcher
                     return $this->suppress($key, $policyKey, $causeKey, 'quiet_mode', true);
                 }
 
-                return $this->prepareResolved($key, $policyKey, $causeKey, $policy);
+                return $this->prepareResolved($key, $policyKey, $causeKey, $policy, $context);
             }
 
             $event = $this->policies->touchCause($policyKey, $causeKey, $context);
@@ -64,10 +64,13 @@ final class NotificationPolicyDispatcher
             }
             if ($tier === 'warning' && ! $digest) {
                 $openedAt = CarbonImmutable::parse((string) $event['first_seen_at']);
-                if ($policy['escalation_minutes'] <= 0 || $openedAt->greaterThan(now()->subMinutes($policy['escalation_minutes']))) {
+                $initialWarning = ($context['notification_initial_warning'] ?? false) === true;
+                if (! $initialWarning && ($policy['escalation_minutes'] <= 0 || $openedAt->greaterThan(now()->subMinutes($policy['escalation_minutes'])))) {
                     return $this->suppress($key, $policyKey, $causeKey, $quiet && ! $security ? 'quiet_mode' : 'warning_digest', false);
                 }
-                $tier = 'critical';
+                if (! $initialWarning) {
+                    $tier = 'critical';
+                }
             } elseif ($tier === 'info' && ! $digest) {
                 return $this->suppress($key, $policyKey, $causeKey, $quiet && ! $security ? 'quiet_mode' : 'digest_only', false);
             }
@@ -148,9 +151,10 @@ final class NotificationPolicyDispatcher
     }
 
     /** @param array<string, mixed> $policy
+     *  @param array<string, mixed> $context
      *  @return array{allowed: bool, key: string, policy_key: string, cause_key: string, tier: string, resolved: bool, reason: string|null}
      */
-    private function prepareResolved(string $key, string $policyKey, string $causeKey, array $policy): array
+    private function prepareResolved(string $key, string $policyKey, string $causeKey, array $policy, array $context): array
     {
         $event = $this->policies->event($policyKey, $causeKey);
         if (! $policy['send_resolved']) {
@@ -159,7 +163,10 @@ final class NotificationPolicyDispatcher
         if ($event !== null && $event['resolved_at'] !== null) {
             return $this->suppress($key, $policyKey, $causeKey, 'already_resolved', true);
         }
-        if ($event === null || $event['critical_sent_at'] === null) {
+        $warningRecovery = ($context['notification_entity_alert'] ?? false) === true
+            && $event !== null
+            && ($event['warning_sent_at'] ?? null) !== null;
+        if ($event === null || (($event['critical_sent_at'] ?? null) === null && ! $warningRecovery)) {
             return $this->suppress($key, $policyKey, $causeKey, 'resolved_without_critical', true);
         }
         if ($this->reservationActive($event)) {

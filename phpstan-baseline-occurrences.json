@@ -38,7 +38,7 @@
         },
         {
             "path": "app/Console/Commands/Observability/PublishMetricsCommand.php",
-            "line": 752,
+            "line": 867,
             "identifier": "missingType.iterableValue",
             "messageHash": "e4c86a99306afc70b0315e5e7fa5d08afb106dca0904697cc69228e8b5cc9c21",
             "sourceHash": "f5a70f697a6e35970c0e650846bf935964fc3f83d9f5cc9f11453e639c2a8347"
@@ -52,49 +52,49 @@
         },
         {
             "path": "app/Repositories/CrawlQueueRepository.php",
-            "line": 150,
+            "line": 241,
             "identifier": "missingType.generics",
             "messageHash": "df0b976d1d864638dfcc932e33b0dfe1d2ad93602f90ad4c773be68b96b0613e",
             "sourceHash": "2bb75c6fb4a05a520114bbd1ab43c02e9fb254337e521af8327530aded23cd24"
         },
         {
             "path": "app/Repositories/CrawlQueueRepository.php",
-            "line": 150,
+            "line": 241,
             "identifier": "missingType.iterableValue",
             "messageHash": "745e602e662d495e013427fef91f030cc02b0cd6b6fd3eec0ff921f70574eb1a",
             "sourceHash": "2bb75c6fb4a05a520114bbd1ab43c02e9fb254337e521af8327530aded23cd24"
         },
         {
             "path": "app/Repositories/CrawlQueueRepository.php",
-            "line": 150,
+            "line": 241,
             "identifier": "missingType.iterableValue",
             "messageHash": "e6d483f04dc4dd545f86258ada7b0f72a779d66382679836af720f78015ddfcb",
             "sourceHash": "2bb75c6fb4a05a520114bbd1ab43c02e9fb254337e521af8327530aded23cd24"
         },
         {
             "path": "app/Repositories/CrawlQueueRepository.php",
-            "line": 452,
+            "line": 543,
             "identifier": "missingType.iterableValue",
             "messageHash": "bd45c4896ea71ac52615b7bcc71520862bb055fd9ab257088f22876fe6dfe9e7",
             "sourceHash": "ff3f789195e1f02299615c7f4c74d922b0c74b6fbbcf3e68ed4374a7beaaba49"
         },
         {
             "path": "app/Repositories/CrawlQueueRepository.php",
-            "line": 463,
+            "line": 554,
             "identifier": "missingType.iterableValue",
             "messageHash": "468ea4204d2148b7659c6703315cd35a729c5c820fea438877ee42366f40edeb",
             "sourceHash": "ded6b64bdcb778fb117955f2989f149ee657855957bbfe50d92defb0865274d1"
         },
         {
             "path": "app/Repositories/CrawlQueueRepository.php",
-            "line": 513,
+            "line": 604,
             "identifier": "missingType.iterableValue",
             "messageHash": "e25eeead851bb5249a9b0f0bf58211791d5e4da91e9ef653c1cb67423cd24629",
             "sourceHash": "95bb2907b44a1655441ff9b44d2267765d9c8c82a0119305e27be9f4ee95eff4"
         },
         {
             "path": "app/Repositories/CrawlStatsServiceRepository.php",
-            "line": 136,
+            "line": 192,
             "identifier": "missingType.iterableValue",
             "messageHash": "141c3faef0b507611d3337bea5774c03d9fd048dd7316338e7bc05af8acca321",
             "sourceHash": "bc7a19bd5573e334c971da0854747c6c1b23944ae4a6cbc618f5c9f1eebb248f"
@@ -199,28 +199,28 @@
         },
         {
             "path": "app/Services/Alerts/AlertEvaluationService.php",
-            "line": 92,
+            "line": 93,
             "identifier": "missingType.iterableValue",
             "messageHash": "59b9af5e0c8eb8309c27802492a397978236fd1a953a2f4ce43aa9acf6a287f1",
             "sourceHash": "ac7dd2fe480c0d23c21bf0aaf97e6b6d8b98e20edf9000667908ab233adb0859"
         },
         {
             "path": "app/Services/Alerts/AlertEvaluationService.php",
-            "line": 130,
+            "line": 131,
             "identifier": "missingType.iterableValue",
             "messageHash": "7463b19992ad735b8cf16516f4e908e0146a09ab0bc871a0065560ac4f8c55cc",
             "sourceHash": "620df53372448fe64118f1ffdba66c2d8a6a02e7e5b9da3d98f4c83acefe4002"
         },
         {
             "path": "app/Services/Alerts/AlertEvaluationService.php",
-            "line": 162,
+            "line": 186,
             "identifier": "missingType.iterableValue",
             "messageHash": "941dd7241240773372d0056b07e5007aba0f81e09cbfdb31528ace23de5c6a7b",
             "sourceHash": "9989f973ffd6129e5a3cf55f1adb992528fd3d647824f41a87fd37c3d958631a"
         },
         {
             "path": "app/Services/Alerts/AlertEvaluationService.php",
-            "line": 266,
+            "line": 290,
             "identifier": "missingType.iterableValue",
             "messageHash": "25d232a39c8c61600359c6c4169f9dcd14a0a034e804647316c64ef83988a8d1",
             "sourceHash": "68eec9e379a7dd3046162c0bb8e13ab602363bcd171fa1639da2f22ee30f2c5f"
@@ -301,13 +301,6 @@
             "identifier": "missingType.iterableValue",
             "messageHash": "59b710caa0c85032ccce4c91e0918e57b72e2f6fda0cde99be67cfbe05ae8a7f",
             "sourceHash": "810b097e86191893a868d50723959233dc72907042ec4816e679ef62d3a443bd"
-        },
-        {
-            "path": "app/Services/Downloads/DownloadService.php",
-            "line": 93,
-            "identifier": "missingType.iterableValue",
-            "messageHash": "935a8ee76ac77701fc75207ec9a750c75d551ace13bf6bd246e6aaa1d6a2cc1b",
-            "sourceHash": "b0e5497384e03ca0d466ebf203991a19208726f88e84752328d650bfe154ee01"
         },
         {
             "path": "app/Services/Downloads/QBittorrentClient.php",
@@ -591,7 +584,7 @@
         },
         {
             "path": "app/Services/Observability/NodeEgressProbe.php",
-            "line": 285,
+            "line": 291,
             "identifier": "missingType.iterableValue",
             "messageHash": "b441d58e8701950c8af60b2d1d7486fc76e1f2099e4608af102395a75553c12e",
             "sourceHash": "2cb98529eb8ae97fe5f7e6a03bb7883d374f59022b3ecd689af61cf59ff228bb"

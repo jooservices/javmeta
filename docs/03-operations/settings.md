@@ -1,6 +1,6 @@
 # Settings (database is authoritative)
 
-Most XCrawler feature switches and operational limits is stored in the `settings` group of the `jooservices/laravel-config` database store and edited on **Cài đặt** (`/app#/settings`) or with `PUT /ui-admin/settings`. Defaults live in `config/javmeta_*.php`; the PostgreSQL connection-budget bootstrap values are the only application runtime limit read directly from env. The only env values used by config files are enumerated in [`config/bootstrap_env_allowlist.php`](../../config/bootstrap_env_allowlist.php); `EnvironmentBootstrapAllowlistTest` fails if a config file reads any other key. That allowlist is for Laravel/framework and infrastructure bootstrap (database/cache/queue transports, external-service URLs or credentials, `APP_KEY`, `APP_URL`, node identity, and the PostgreSQL connection budget); `JAVMETA_ALLOW_SAMPLE_SECRETS` is a CI-only switch for disposable integration credentials and is not enabled in deploy templates. The only direct `JAVMETA_*` config reads left are `JAVMETA_ALLOW_SAMPLE_SECRETS`, `JAVMETA_NODE_NAME`, `JAVMETA_NODE_ROLE`, `JAVMETA_POSTGRES_CONNECTION_RESERVE`, `JAVMETA_POSTGRES_PRIMARY_NODE_COUNT`, `JAVMETA_POSTGRES_ROLE_CONNECTION_LIMIT`, `JAVMETA_POSTGRES_WORKER_NODE_COUNT`, `JAVMETA_ROLE`, and `JAVMETA_SENTRY_DSN`; all but the CI-only switch are host identity, PostgreSQL budget, or Sentry bootstrap. All other legacy feature variables are mapped below for import only.
+Most product switches and operational limits are stored in the `settings` group of the `jooservices/laravel-config` database store and edited in the React Settings page or through `PUT /api/v2/settings`. Defaults live in `config/javmeta_*.php`; PostgreSQL connection-budget bootstrap values are the only application runtime limits read directly from the environment. The settings registry and environment allowlist are tested for drift.
 
 - **Registry and UI:** `config/javmeta_settings.php` defines each default config mapping, type, numeric range or JSON shape, Vietnamese label/description, group and application delay. Worker settings are grouped as Hàng đợi, Worker, Trình duyệt, Dọn dẹp and Thời gian chờ. JSON worker overrides accept known Horizon queue names and counts from 1–32; node overrides accept `main`, `worker`, or `role@hostname` with `default`, `direct`, `browser`, `retry`, and per-queue maps. Retry delays, attempts, workers, feed budget, pacing and fetch profile are database settings; profile endpoints reject embedded credentials and publish only their non-secret egress label.
 - **Source pacing:** `crawl.source_gap_overrides` is an empty-by-default JSON map from configured or persisted source slugs to `min`, `default` and `max` seconds (0.25–600, with `min <= default <= max`). It appears on Cài đặt → Vòng lặp crawl and is validated before saving (up to 50 sources and 10,000 JSON characters). `crawler:sync-sources` applies overrides without changing source switches; the feeder and worker start gate use the effective gap. No override keeps each source definition and current adaptive behavior. Run `php artisan crawler:source-gap [slug] [--json]` to inspect definition, override, effective and adaptive values; `crawler:feed-diagnostics` also shows current effective gap and override status.
@@ -25,6 +25,15 @@ New features (Telegram follow notifications and bot behavior, the library scanne
 ## Performance warming
 
 `perf.warm_enabled` (default `true`, group Tìm kiếm) controls the `perf:warm` command, which has not been scheduled since JOOXCR-436 (the response cache replaced it) and now only matters when the command is run by hand. It appears automatically on Cài đặt and is applied from the database to `javmeta_perf.warm_enabled`. Turning it off stops proactive refreshes; request-driven caches still work. No environment variable is needed. See [performance](performance.md) for TTLs, subminute scheduling and verification limits.
+
+## Backlog alerts
+
+`alerts.backlog_age_max_minutes` (default 1440) and
+`alerts.backlog_growth_max_per_hour` (default 1000) are the limits of the two
+per-source backlog rules: the oldest due item waiting too long, and the due
+backlog growing too fast. They are database settings in Cài đặt → Cảnh báo
+and are applied to `javmeta_alerts.*`; 0 turns a rule off. Only enabled sources
+are judged. See [notifications](notifications.md) for how each rule is measured.
 
 ## Crawl dispatch alerts
 

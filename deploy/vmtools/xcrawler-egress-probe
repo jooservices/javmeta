@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Publishes this node's public egress IP as Prometheus textfile metrics (node_exporter textfile collector).
+set -u
+OUT=${TEXTFILE_DIR:-/var/lib/prometheus/node-exporter}/xcrawler_egress.prom
+STATE=${STATE_FILE:-/var/lib/xcrawler-egress/state}
+mkdir -p "$(dirname "$STATE")" "$(dirname "$OUT")"
+start=$(date +%s.%N)
+ip=""; src=""
+for url in https://ifconfig.me https://icanhazip.com https://checkip.amazonaws.com https://api.ipify.org; do
+  v=$(curl -s -m 6 --noproxy '*' "$url" 2>/dev/null | tr -d ' \r\n')
+  if [[ "$v" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then ip=$v; src=${url#https://}; break; fi
+done
+dur=$(awk -v s="$start" -v e="$(date +%s.%N)" 'BEGIN{printf "%.3f", e-s}')
+now=$(date +%s)
+last_ip=""; changed_ts=$now; changes=0
+[[ -f "$STATE" ]] && read -r last_ip changed_ts changes < "$STATE"
+# A damaged record (a stopped write, a hand edit) starts over instead of printing an empty counter.
+[[ "$changed_ts" =~ ^[0-9]+$ && "$changes" =~ ^[0-9]+$ ]] || { last_ip=""; changed_ts=$now; changes=0; }
+ok=0
+if [[ -n "$ip" ]]; then
+  ok=1
+  if [[ "$ip" != "$last_ip" ]]; then
+    [[ -n "$last_ip" ]] && changes=$((changes+1))
+    changed_ts=$now
+  fi
+  state_tmp=$(mktemp "$STATE.XXXXXX"); echo "$ip $changed_ts $changes" > "$state_tmp"; mv -f "$state_tmp" "$STATE"
+else
+  ip=${last_ip:-unknown}
+fi
+# The temporary file sits beside the metrics file (one filesystem, so the rename is atomic) and does not end in .prom.
+tmp=$(mktemp "$(dirname "$OUT")/.xcrawler_egress.XXXXXX")
+{
+  echo '# HELP xcrawler_egress_info Public egress IP of this node (value is always 1).'
+  echo '# TYPE xcrawler_egress_info gauge'
+  echo "xcrawler_egress_info{ip=\"$ip\",source=\"${src:-none}\"} 1"
+  echo '# HELP xcrawler_egress_probe_ok 1 when the last public IP lookup succeeded.'
+  echo '# TYPE xcrawler_egress_probe_ok gauge'
+  echo "xcrawler_egress_probe_ok $ok"
+  echo '# HELP xcrawler_egress_probe_duration_seconds Duration of the last public IP lookup.'
+  echo '# TYPE xcrawler_egress_probe_duration_seconds gauge'
+  echo "xcrawler_egress_probe_duration_seconds $dur"
+  echo '# HELP xcrawler_egress_changed_timestamp_seconds Unix time when the egress IP last changed.'
+  echo '# TYPE xcrawler_egress_changed_timestamp_seconds gauge'
+  echo "xcrawler_egress_changed_timestamp_seconds $changed_ts"
+  echo '# HELP xcrawler_egress_changes_total Number of egress IP changes seen since the probe was installed.'
+  echo '# TYPE xcrawler_egress_changes_total counter'
+  echo "xcrawler_egress_changes_total $changes"
+} > "$tmp"
+chmod 0644 "$tmp"; mv -f "$tmp" "$OUT"

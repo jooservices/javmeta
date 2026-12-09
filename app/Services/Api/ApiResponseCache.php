@@ -33,10 +33,6 @@ final readonly class ApiResponseCache
             return $next($request);
         }
 
-        if ($request->attributes->get('javmeta.internal_ui') === true) {
-            return $next($request);
-        }
-
         $route = $request->route();
         $routeUri = $route->uri();
         $rule = $this->policy->forApiRoute($routeUri);
@@ -64,50 +60,6 @@ final readonly class ApiResponseCache
             false,
             fn(): Response => $next($request),
         );
-    }
-
-    /** @param Closure(): Response $next */
-    public function handleUi(Request $request, string $path, string $principal, bool $guest, Closure $next): Response
-    {
-        if ($request->isMethod('HEAD')) {
-            return $next();
-        }
-
-        $rule = $this->policy->forUiPath($path);
-        if ($rule === null || (! $guest && $principal === 'ui:owner:unknown')) {
-            return $next();
-        }
-
-        $this->validateUiFormRequest($request, $path);
-
-        return $this->handleResponseCache(
-            $request,
-            $rule,
-            'ui-api/' . $path,
-            [],
-            $principal,
-            [],
-            $guest,
-            $next,
-        );
-    }
-
-    private function validateUiFormRequest(Request $request, string $path): void
-    {
-        $validationRequest = Request::create(
-            '/api/v1/' . $path,
-            'GET',
-            $request->query->all(),
-            [],
-            [],
-            [
-                'HTTP_ACCEPT' => 'application/json',
-                'HTTP_ACCEPT_LANGUAGE' => (string) $request->header('Accept-Language', ''),
-            ],
-        );
-        $route = app('router')->getRoutes()->match($validationRequest);
-        $validationRequest->setRouteResolver(static fn(): Route => $route);
-        $this->validateRouteFormRequest($route, $validationRequest);
     }
 
     private function validateRouteFormRequest(Route $route, Request $request): void

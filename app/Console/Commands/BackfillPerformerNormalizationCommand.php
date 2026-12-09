@@ -236,6 +236,6 @@ final class BackfillPerformerNormalizationCommand extends Command
             $original = $match[1];
         }
 
-        return $original === $normalized || ($original === null && $normalized === null);
+        return $original === $normalized;
     }
 }

@@ -9,12 +9,11 @@ use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
 /**
- * The v2 UI API is added next to the existing surface; nothing that existed before may disappear or change.
- * The fixtures were captured from the code before v2 (routes outside /api/v2 and the 13 MCP tools).
+ * The route and MCP fixtures preserve the supported API surface while excluding the retired legacy UI.
  */
 final class NoApiLostTest extends TestCase
 {
-    public function test_every_route_that_existed_before_v2_still_exists(): void
+    public function test_the_route_surface_matches_the_regression_fixture(): void
     {
         $now = [];
 
@@ -26,7 +25,16 @@ final class NoApiLostTest extends TestCase
 
         $expected = json_decode((string) file_get_contents(base_path('tests/Fixtures/regression/routes.json')), true, 512, JSON_THROW_ON_ERROR);
 
-        self::assertSame([], array_values(array_diff($expected, $now)), 'a route that existed before v2 is gone');
+        sort($now);
+
+        self::assertSame($expected, $now, 'the product route surface changed');
+    }
+
+    public function test_the_legacy_ui_routes_are_removed(): void
+    {
+        foreach (['/app', '/ui-api/x', '/ui-me/x', '/ui-admin/x'] as $path) {
+            $this->get($path)->assertNotFound();
+        }
     }
 
     public function test_the_mcp_tools_and_their_input_schemas_are_unchanged(): void

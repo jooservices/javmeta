@@ -20,6 +20,48 @@ Tối đa số việc của một nguồn được chạy cùng lúc.
 
 Số nguyên; từ 1 đến 64. Mã mục: `queue.per_source_inflight`.
 
+### Nguồn ưu tiên cao (mỗi dòng một mã nguồn)
+
+Việc của các nguồn này được lấy trước ở làn crawl trực tiếp.
+
+Danh sách văn bản. Mã mục: `queue.priority_high_sources`.
+
+### Nguồn ưu tiên thấp (mỗi dòng một mã nguồn)
+
+Việc của các nguồn này được lấy sau cùng ở làn crawl trực tiếp.
+
+Danh sách văn bản. Mã mục: `queue.priority_low_sources`.
+
+### Crawl lại ưu tiên thấp
+
+Bật thì việc crawl lại phim đã có chạy sau việc mới (trừ nguồn ưu tiên cao).
+
+Bật/tắt. Mã mục: `queue.priority_recrawl_is_low`.
+
+### Trần việc đồng thời mức cao
+
+Tối đa số việc mức cao được nhận và chưa xong cùng lúc; 0 là không giới hạn.
+
+Số nguyên; từ 0 đến 100000. Mã mục: `queue.priority_cap_high`.
+
+### Trần việc đồng thời mức thường
+
+Tối đa số việc mức thường được nhận và chưa xong cùng lúc; 0 là không giới hạn.
+
+Số nguyên; từ 0 đến 100000. Mã mục: `queue.priority_cap_normal`.
+
+### Trần việc đồng thời mức thấp
+
+Tối đa số việc mức thấp được nhận và chưa xong cùng lúc; 0 là không giới hạn.
+
+Số nguyên; từ 0 đến 100000. Mã mục: `queue.priority_cap_low`.
+
+### Số ngày không có phim mới để coi là đã cạn
+
+crawler:coverage-report coi một nguồn là đã cạn khi không còn việc chờ và không có phim mới trong số ngày này.
+
+Số nguyên; từ 1 đến 365. Mã mục: `queue.coverage_exhausted_after_days`.
+
 ### Việc nạp mỗi lượt
 
 Tối đa số dòng crawl_queue được nạp trong một lượt feed pool.
@@ -221,6 +263,36 @@ Số nguyên; từ 1000 đến 300000. Mã mục: `browser.gateway_wait_timeout_
 Browser gateway và watchdog đọc lại cấu hình qua API theo chu kỳ này.
 
 Số nguyên; từ 10 đến 300. Mã mục: `browser.config_poll_interval_seconds`.
+
+### Bật dọn dẹp dịch vụ trình duyệt
+
+Cứ 5 phút huỷ phiên FlareSolverr mở quá lâu và đọc trạng thái Playwright.
+
+Bật/tắt. Mã mục: `crawl.browser_housekeeping_enabled`.
+
+### Tuổi tối đa của phiên FlareSolverr (phút)
+
+Phiên FlareSolverr được thấy lâu hơn mức này sẽ bị huỷ. Tuổi tính từ lần chạy đầu tiên thấy phiên đó.
+
+Số nguyên; từ 1 đến 1440. Mã mục: `browser.session_max_age_minutes`.
+
+### Ngưỡng cảnh báo số phiên FlareSolverr đang mở
+
+Ghi sự kiện khi số phiên đang mở vượt mức này. 0 là tắt.
+
+Số nguyên; từ 0 đến 100000. Mã mục: `browser.alert_sessions_open`.
+
+### Ngưỡng cảnh báo hàng đợi Playwright
+
+Ghi sự kiện khi số yêu cầu đang chờ ở Playwright vượt mức này. 0 là tắt.
+
+Số nguyên; từ 0 đến 100000. Mã mục: `browser.alert_playwright_queued`.
+
+### Ngưỡng cảnh báo bộ nhớ Playwright (MB)
+
+Ghi sự kiện khi bộ nhớ RSS của Playwright vượt mức này. 0 là tắt.
+
+Số nguyên; từ 0 đến 1000000. Mã mục: `browser.alert_playwright_rss_mb`.
 
 ### Việc dùng trình duyệt cùng lúc (tổng)
 
@@ -640,17 +712,47 @@ Ngưỡng warning của metric javmeta_crawl_dispatch_stale; cảnh báo trực 
 
 Số nguyên; từ 30 đến 3600. Mã mục: `alerts.crawl_dispatch_warning_seconds`.
 
-### Việc đến hạn tối thiểu mỗi nguồn nóng
+### Việc đến hạn chờ quá lâu (phút)
 
-Cảnh báo khi nguồn đang crawl còn ít việc đến hạn hơn mức này.
+Cảnh báo khi việc đến hạn cũ nhất của một nguồn đang bật đã chờ lâu hơn mức này. 0 là tắt.
 
-Số nguyên; từ 0 đến 100000. Mã mục: `alerts.backlog_due_min_per_hot_source`.
+Số nguyên; từ 0 đến 525600. Mã mục: `alerts.backlog_age_max_minutes`.
+
+### Hàng đợi tăng tối đa mỗi giờ
+
+Cảnh báo khi số việc đến hạn của một nguồn đang bật tăng nhiều hơn mức này trong một giờ. 0 là tắt.
+
+Số nguyên; từ 0 đến 10000000. Mã mục: `alerts.backlog_growth_max_per_hour`.
 
 ### Số lần thử tối thiểu trong cửa sổ
 
 Không tính tỷ lệ khi mẫu nhỏ hơn mức này.
 
 Số nguyên; từ 1 đến 100000. Mã mục: `alerts.min_attempts_in_window`.
+
+### Enable entity crawl alert rules
+
+Evaluate movie and performer success and blocked ratios independently.
+
+Boolean. Setting key: `alerts.entity_rules_enabled`.
+
+### Minimum entity success rate (%)
+
+Warn when a movie or performer success rate falls below this percentage; defaults to the global minimum success rate (85%).
+
+Integer; from 1 to 100. Setting key: `alerts.entity_success_rate_min_percent`.
+
+### Maximum entity blocked ratio (%)
+
+Warn when a movie or performer blocked ratio exceeds this percentage; defaults to the global maximum blocked ratio (10%).
+
+Integer; from 0 to 100. Setting key: `alerts.entity_blocked_ratio_max_percent`.
+
+### Minimum attempts per entity
+
+Do not evaluate an entity ratio until this many attempts fall within the alert window; the default is 50.
+
+Integer; from 1 to 100000. Setting key: `alerts.entity_min_attempts_in_window`.
 
 ### Nhắc lại sau (phút)
 
@@ -1007,6 +1109,54 @@ Số nguyên; từ 1 đến 300. Mã mục: `api.response_cache.ttl.movie_detail
 Nguồn số liệu CPU, RAM, đĩa của các VM cho trang hạ tầng Command Center; để trống thì trang hiển thị chưa kết nối.
 
 Văn bản. Mã mục: `observability.prometheus_url`.
+
+### Gửi chỉ số tải trang
+
+Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.
+
+Bật/tắt. Mã mục: `observability.family_fetch`.
+
+### Gửi chỉ số hàng đợi
+
+Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.
+
+Bật/tắt. Mã mục: `observability.family_queue`.
+
+### Gửi chỉ số worker
+
+Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.
+
+Bật/tắt. Mã mục: `observability.family_workers`.
+
+### Gửi chỉ số độ lịch sự theo nguồn
+
+Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.
+
+Bật/tắt. Mã mục: `observability.family_politeness`.
+
+### Gửi chỉ số feed pool
+
+Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.
+
+Bật/tắt. Mã mục: `observability.family_feed`.
+
+### Gửi chỉ số máy chủ và bản triển khai
+
+Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.
+
+Bật/tắt. Mã mục: `observability.family_host`.
+
+### Gửi chỉ số chất lượng dữ liệu và định danh
+
+Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.
+
+Bật/tắt. Mã mục: `observability.family_quality`.
+
+### Gửi chỉ số dịch vụ trình duyệt
+
+Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.
+
+Bật/tắt. Mã mục: `observability.family_browser`.
 
 ### Gửi log và metric tới OpenObserve
 
@@ -1517,12 +1667,6 @@ Không dùng cookie hoặc tài khoản để vượt bảo vệ.
 Số nguyên; từ 1 đến 120. Mã mục: `capture.http_timeout_sec`.
 
 ## Bảo mật giao diện
-
-### Giới hạn yêu cầu giao diện khách mỗi phút theo IP
-
-Số yêu cầu tối đa mỗi phút từ một địa chỉ IP đến cầu nối giao diện công khai chỉ đọc.
-
-Số nguyên; từ 1 đến 1200. Mã mục: `ui_guest.rate_limit_per_minute`.
 
 ### Yêu cầu đăng nhập chủ sở hữu
 

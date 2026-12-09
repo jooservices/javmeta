@@ -93,10 +93,6 @@ return [
             'label' => 'Ngôn ngữ giao diện',
             'description' => 'Tiếng Việt hoặc English cho giao diện chủ sở hữu; trình duyệt khách vẫn chọn riêng trên máy.',
         ],
-        'ui_guest__rate_limit_per_minute' => [
-            'label' => 'Giới hạn yêu cầu giao diện khách mỗi phút theo IP',
-            'description' => 'Số yêu cầu tối đa mỗi phút từ một địa chỉ IP đến cầu nối giao diện công khai chỉ đọc.',
-        ],
         'ui_security__login_required' => [
             'label' => 'Yêu cầu đăng nhập chủ sở hữu',
             'description' => 'Bảo vệ giao diện và cấu hình quản trị bằng phiên đăng nhập chủ sở hữu.',
@@ -302,6 +298,34 @@ return [
         'queue__per_source_inflight' => [
             'label' => 'Việc đồng thời mỗi nguồn',
             'description' => 'Tối đa số việc của một nguồn được chạy cùng lúc.',
+        ],
+        'queue__priority_high_sources' => [
+            'label' => 'Nguồn ưu tiên cao (mỗi dòng một mã nguồn)',
+            'description' => 'Việc của các nguồn này được lấy trước ở làn crawl trực tiếp.',
+        ],
+        'queue__priority_low_sources' => [
+            'label' => 'Nguồn ưu tiên thấp (mỗi dòng một mã nguồn)',
+            'description' => 'Việc của các nguồn này được lấy sau cùng ở làn crawl trực tiếp.',
+        ],
+        'queue__priority_recrawl_is_low' => [
+            'label' => 'Crawl lại ưu tiên thấp',
+            'description' => 'Bật thì việc crawl lại phim đã có chạy sau việc mới (trừ nguồn ưu tiên cao).',
+        ],
+        'queue__priority_cap_high' => [
+            'label' => 'Trần việc đồng thời mức cao',
+            'description' => 'Tối đa số việc mức cao được nhận và chưa xong cùng lúc; 0 là không giới hạn.',
+        ],
+        'queue__priority_cap_normal' => [
+            'label' => 'Trần việc đồng thời mức thường',
+            'description' => 'Tối đa số việc mức thường được nhận và chưa xong cùng lúc; 0 là không giới hạn.',
+        ],
+        'queue__priority_cap_low' => [
+            'label' => 'Trần việc đồng thời mức thấp',
+            'description' => 'Tối đa số việc mức thấp được nhận và chưa xong cùng lúc; 0 là không giới hạn.',
+        ],
+        'queue__coverage_exhausted_after_days' => [
+            'label' => 'Số ngày không có phim mới để coi là đã cạn',
+            'description' => 'crawler:coverage-report coi một nguồn là đã cạn khi không còn việc chờ và không có phim mới trong số ngày này.',
         ],
         'queue__feed_pool_limit' => [
             'label' => 'Việc nạp mỗi lượt',
@@ -595,6 +619,22 @@ return [
             'label' => 'Tỷ lệ bị chặn tối đa (%)',
             'description' => 'Cảnh báo khi tỷ lệ phản hồi 403, 429 hoặc dấu hiệu Cloudflare vượt ngưỡng này.',
         ],
+        'alerts__entity_rules_enabled' => [
+            'label' => 'Bật cảnh báo crawl riêng theo loại dữ liệu',
+            'description' => 'Đánh giá riêng tỷ lệ thành công và tỷ lệ bị chặn của phim và diễn viên.',
+        ],
+        'alerts__entity_success_rate_min_percent' => [
+            'label' => 'Tỷ lệ crawl thành công tối thiểu theo loại dữ liệu (%)',
+            'description' => 'Cảnh báo khi tỷ lệ thành công của phim hoặc diễn viên thấp hơn mức này; mặc định dùng ngưỡng thành công chung.',
+        ],
+        'alerts__entity_blocked_ratio_max_percent' => [
+            'label' => 'Tỷ lệ bị chặn tối đa theo loại dữ liệu (%)',
+            'description' => 'Cảnh báo khi tỷ lệ bị chặn của phim hoặc diễn viên vượt mức này; mặc định dùng ngưỡng bị chặn chung.',
+        ],
+        'alerts__entity_min_attempts_in_window' => [
+            'label' => 'Số lần thử tối thiểu cho mỗi loại dữ liệu',
+            'description' => 'Chỉ đánh giá tỷ lệ của một loại dữ liệu khi có ít nhất số lần thử này trong cửa sổ cảnh báo.',
+        ],
         'alerts__pg_connections_max' => [
             'label' => 'Số kết nối PostgreSQL tối đa',
             'description' => 'Cảnh báo khi số kết nối client vượt ngưỡng này.',
@@ -607,9 +647,65 @@ return [
             'label' => 'Ngưỡng metric điều phối crawl (giây)',
             'description' => 'Ngưỡng warning của metric javmeta_crawl_dispatch_stale; cảnh báo trực tiếp dùng ngưỡng riêng bên trên.',
         ],
-        'alerts__backlog_due_min_per_hot_source' => [
-            'label' => 'Việc đến hạn tối thiểu mỗi nguồn nóng',
-            'description' => 'Cảnh báo khi nguồn đang crawl còn ít việc đến hạn hơn mức này.',
+        'crawl__browser_housekeeping_enabled' => [
+            'label' => 'Bật dọn dẹp dịch vụ trình duyệt',
+            'description' => 'Cứ 5 phút huỷ phiên FlareSolverr mở quá lâu và đọc trạng thái Playwright.',
+        ],
+        'browser__session_max_age_minutes' => [
+            'label' => 'Tuổi tối đa của phiên FlareSolverr (phút)',
+            'description' => 'Phiên FlareSolverr được thấy lâu hơn mức này sẽ bị huỷ. Tuổi tính từ lần chạy đầu tiên thấy phiên đó.',
+        ],
+        'browser__alert_sessions_open' => [
+            'label' => 'Ngưỡng cảnh báo số phiên FlareSolverr đang mở',
+            'description' => 'Ghi sự kiện khi số phiên đang mở vượt mức này. 0 là tắt.',
+        ],
+        'browser__alert_playwright_queued' => [
+            'label' => 'Ngưỡng cảnh báo hàng đợi Playwright',
+            'description' => 'Ghi sự kiện khi số yêu cầu đang chờ ở Playwright vượt mức này. 0 là tắt.',
+        ],
+        'browser__alert_playwright_rss_mb' => [
+            'label' => 'Ngưỡng cảnh báo bộ nhớ Playwright (MB)',
+            'description' => 'Ghi sự kiện khi bộ nhớ RSS của Playwright vượt mức này. 0 là tắt.',
+        ],
+        'observability__family_fetch' => [
+            'label' => 'Gửi chỉ số tải trang',
+            'description' => 'Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.',
+        ],
+        'observability__family_queue' => [
+            'label' => 'Gửi chỉ số hàng đợi',
+            'description' => 'Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.',
+        ],
+        'observability__family_workers' => [
+            'label' => 'Gửi chỉ số worker',
+            'description' => 'Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.',
+        ],
+        'observability__family_politeness' => [
+            'label' => 'Gửi chỉ số độ lịch sự theo nguồn',
+            'description' => 'Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.',
+        ],
+        'observability__family_feed' => [
+            'label' => 'Gửi chỉ số feed pool',
+            'description' => 'Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.',
+        ],
+        'observability__family_host' => [
+            'label' => 'Gửi chỉ số máy chủ và bản triển khai',
+            'description' => 'Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.',
+        ],
+        'observability__family_quality' => [
+            'label' => 'Gửi chỉ số chất lượng dữ liệu và định danh',
+            'description' => 'Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.',
+        ],
+        'observability__family_browser' => [
+            'label' => 'Gửi chỉ số dịch vụ trình duyệt',
+            'description' => 'Tắt để obs:publish-metrics không gửi nhóm chỉ số này tới OpenObserve.',
+        ],
+        'alerts__backlog_age_max_minutes' => [
+            'label' => 'Việc đến hạn chờ quá lâu (phút)',
+            'description' => 'Cảnh báo khi việc đến hạn cũ nhất của một nguồn đang bật đã chờ lâu hơn mức này. 0 là tắt.',
+        ],
+        'alerts__backlog_growth_max_per_hour' => [
+            'label' => 'Hàng đợi tăng tối đa mỗi giờ',
+            'description' => 'Cảnh báo khi số việc đến hạn của một nguồn đang bật tăng nhiều hơn mức này trong một giờ. 0 là tắt.',
         ],
         'alerts__min_attempts_in_window' => [
             'label' => 'Số lần thử tối thiểu trong cửa sổ',
@@ -1100,7 +1196,7 @@ return [
         'queue_worker_timeout' => 'queue.worker_timeout phải dài hơn timeouts.fetch_service_seconds.',
         'worker_stop_grace' => 'worker.stop_grace_seconds phải ít nhất bằng queue.worker_timeout.',
         'queue_retry_after' => 'queue.retry_after_seconds phải dài hơn queue.worker_timeout.',
-        'browser_gateway_wait' => 'browser.gateway_wait_timeout_ms phải dài hơn thời gian chờ của Playwright và FlareSolverr.',
-        'browser_gateway_client' => 'browser.gateway_client_timeout_ms phải dài hơn browser.gateway_wait_timeout_ms.',
+        'browser_gateway_wait' => 'browser.gateway_wait_timeout_ms phải dài hơn thời gian chờ của Playwright và FlareSolverr ít nhất 10000 ms.',
+        'browser_gateway_client' => 'browser.gateway_client_timeout_ms phải dài hơn browser.gateway_wait_timeout_ms ít nhất 10000 ms.',
     ],
 ];

@@ -22,6 +22,13 @@ environment.
 | `javmeta_source_last_success_age_seconds` | `source_slug` | Age in seconds since the source's last successful crawl; `-1` means no success is recorded. |
 | `javmeta_source_past_due` | `source_slug` | 1 when an enabled source exceeded its manifest cycle plus one scheduler sweep, or global fallback; otherwise 0. |
 | `javmeta_crawl_queue_depth` | `status` | Current queue rows by state. |
+| `javmeta_crawl_queue_priority_depth` | `priority`, `state` | Direct-lane queue rows per priority level (`high`, `normal`, `low`): `state=due` for pending rows that are due now, `state=claimed` for rows claimed and unfinished. Browser and retry lane rows are not counted. |
+| `javmeta_crawl_coverage_listing_discovered` | `source_slug` | Listing pages of the source in the queue, in every status. |
+| `javmeta_crawl_coverage_listing_crawled` | `source_slug` | Listing pages of the source that are done. |
+| `javmeta_crawl_coverage_detail_pending` | `source_slug` | Detail rows of the source that are pending, retry pending or claimed. |
+| `javmeta_crawl_coverage_detail_done` | `source_slug` | Detail rows of the source that are done. |
+| `javmeta_crawl_coverage_last_new_item_age_seconds` | `source_slug` | Seconds since the source last stored a movie nobody had before (the source that stored a movie first owns it), looking back `queue.coverage_exhausted_after_days` days; `-1` means none in that span. |
+| `javmeta_crawl_coverage_exhausted` | `source_slug` | 1 when `crawler:coverage-report` calls the source exhausted, otherwise 0. |
 | `javmeta_crawl_queue_claimed_age_seconds` | — | Age in seconds of the oldest claimed queue row; `-1` means none is claimed. |
 | `javmeta_crawl_dispatch_age_seconds` | — | Seconds since the feed pool last dispatched a crawl job; `-1` means no dispatch is recorded. |
 | `javmeta_crawl_dispatch_stale` | `severity` | 1 when due `pending` or `retry_pending` work has exceeded the warning or critical dispatch-age threshold; 0 otherwise. Future retry rows do not count as due. Thresholds come from database settings. |
@@ -38,6 +45,24 @@ environment.
 | `javmeta_feed_claim_rows_examined_1m` | — | Rows found by claim selection or a source-gate check in the previous minute (up to one per `claimNext` call); it does not estimate database engine scans. |
 | `javmeta_crawl_events_5m` | `kind` | Crawl events created in the previous five minutes. |
 | `javmeta_fetch_method_attempts` | `source`, `method`, `outcome` | Fetch method attempts completed and recorded in the previous minute. |
+| `javmeta_fetch_duration_ms` | `source`, `method`, `quantile` (`p50`, `p95`) | Duration of the fetch attempts recorded in the previous minute, skipped attempts excluded. |
+| `javmeta_fetch_failures_1m` | `source`, `class` (`blocked`, `http_403`, `challenge`, `ssrf`) | Failed attempts of the previous minute by failure class. |
+| `javmeta_crawl_queue_by_lane_kind` | `lane`, `kind`, `status` | Queue rows by claimed lane (`unclaimed` before a claim), kind and status. |
+| `javmeta_crawl_queue_fetched_1m` | `kind` | Rows whose fetch succeeded in the previous minute (a finished row keeps no completion time, so this is fetches, not rows marked done). |
+| `javmeta_crawl_queue_failed_1m` | `kind` | Rows that failed in the previous minute. |
+| `javmeta_crawl_queue_oldest_due_age_seconds` | `kind` | Age of the oldest due pending or retry row. |
+| `javmeta_crawl_running_by_lane_kind` | `lane`, `kind` | Rows being worked on now; read against `javmeta_horizon_workers` (capacity per queue and node) for utilization. |
+| `javmeta_source_throttle_events_1m` | `source`, `kind` (`rate_limited`, `blocked`, `challenge`, `proxy_exhausted`) | Politeness events of the previous minute. |
+| `javmeta_deploy_info` | `version`, `php`, `node` | Always 1; a change of `version` marks a deploy. |
+| `javmeta_performer_identity_events_1d` | `event_type` | Identity events of the last day. |
+| `javmeta_performer_identity_reviews_open` | none | Open identity reviews. |
+| `javmeta_metrics_heartbeat` | none | Always 1, one point per `obs:publish-metrics` run; the stale-metrics alert reads it. |
+| `javmeta_fetch_client_abort` | `source` | Browser calls the worker abandoned (error code `client_abort`) in the previous minute. A rising figure means calls may still be running in the browser service. |
+| `javmeta_browser_sessions_open` | none | FlareSolverr sessions still open after the last `crawler:browser-housekeeping` run. |
+| `javmeta_browser_sessions_destroyed` | none | Sessions destroyed by that run. |
+| `javmeta_playwright_queued` | none | Requests waiting in the Playwright service at that run. |
+| `javmeta_playwright_active` | none | Requests Playwright was running at that run. |
+| `javmeta_playwright_rss_mb` | none | Playwright RSS memory at that run, in megabytes. |
 | `javmeta_fetch_method_preference` | `source`, `method` | Current browser-method preference by source (`1` preferred, `0` otherwise); a source is preferred when any observed host has an active FlareSolverr preference. |
 | `javmeta_playwright_slot_busy_ratio` | — | Estimated Playwright-family slot occupancy over the previous minute, capped at 1.0. |
 | `javmeta_flaresolverr_slot_busy_ratio` | — | Estimated FlareSolverr slot occupancy over the previous minute, capped at 1.0. |
@@ -81,7 +106,7 @@ environment.
 | `javmeta_postgres_connection_budget_limit` | — | Maximum worker demand after subtracting the configured non-worker reserve from the role limit. |
 | `javmeta_postgres_connection_demand_warning_threshold` | — | Warning threshold in PostgreSQL slots; 75% of the role limit by default. |
 | `javmeta_postgres_connection_demand_warning` | — | `1` when configured worker demand meets or exceeds the warning threshold, otherwise `0`. |
-| `javmeta_alert_firing` | `rule` | Unitless 0/1 gauge while a rule is firing. Source rules use `source_success_rate:<slug>` and `backlog_depth:<slug>`. |
+| `javmeta_alert_firing` | `rule` | Unitless 0/1 gauge while a rule is firing. Source rules use `source_success_rate:<slug>`, `backlog_age:<slug>` and `backlog_growth:<slug>`. |
 | `javmeta_alert_event_count` | `state`, `severity` | Episode count, split into `firing` or `resolved` and `warning`, `critical` or `info`. Retention follows `alerts.history_retention_days`. |
 | `javmeta_mongo_archive_write_failures` | — | Cumulative count of failed Mongo archive writes since the cache counter was created. |
 | `javmeta_elasticsearch_request_failures` | — | Cumulative count of failed Elasticsearch requests since the cache counter was created. |
@@ -443,7 +468,10 @@ When an address changes, one structured record is sent to the configured change
 stream with `event=egress_ip_changed`, `node`, `host` (browser host when
 applicable), `egress_kind`, `old_ip`, `new_ip` and `changed_at`. Fetch-attempt
 rows store nullable `egress_ip`, `node` and `egress_kind` (`node` or
-`browser_host`). Crawl log records, events and spans include `node` and
+`browser_host`). The fetch method of the attempt decides which: `http` and
+`curl_impersonate` run in PHP on the node and are stored as `node` with the node
+address, whatever lane the source is in, and every other method runs in a browser
+service and is stored as `browser_host` with the address of that host. Crawl log records, events and spans include `node` and
 `egress_ip`; an unavailable address remains null in logs/rows and is represented
 as an empty OTLP string attribute on spans.
 
@@ -473,3 +501,9 @@ IPs, sources and methods to see whether blocks follow a particular egress
 address. A healthy active node should report `node_egress_probe_ok=1` and one
 `node_egress_info` point; the browser info point appears after its first
 successful browser-host probe. No fetch attempt is delayed when a probe fails.
+
+## Metric families and structured crawl logs
+
+`obs:publish-metrics` groups its streams into families that can each be switched off in the settings (group Giám sát / observability): `fetch`, `queue`, `workers`, `politeness`, `feed`, `host`, `quality` and `browser`. A switched-off family publishes nothing.
+
+Every `crawl_fetch` log record carries `request_id` (one per fetch, shared by its attempts), `source_slug`, `kind`, `lane`, `node`, `attempt` (number of attempts), `method`, `duration_ms`, `outcome` (`ok` or `error`), `error_code` and `queue_row_id`. Page bodies are never logged and addresses are sanitized.

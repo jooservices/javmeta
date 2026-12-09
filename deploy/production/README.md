@@ -181,3 +181,64 @@ configuration. `--no-systemd --apply` requires `--no-start`, so simulated unit
 status cannot count as readiness. Started deployments verify active units,
 Horizon supervisors and (only when explicitly started) scheduler heartbeat,
 without requiring crawl data or backup history from a fresh installation.
+
+## Adopting a hand-built node
+
+Running the wizard on a node that already has a `shared/.env`:
+
+- The existing env is read line by line at the first `=`, so a value that ends in `=` (the base64 padding of `APP_KEY`) is kept exactly.
+- An optional service whose settings are already in the env (Sentry, Telegram, the legacy tokens, Ollama, the embedder) stays enabled, so its settings are kept or imported into the database. An answers file or `SERVICE_<NAME>_ENABLED=0` that names the service decides otherwise.
+- With `--skip-os-install` (or `INSTALL_NODE=0`) the service account's sudoers is still written, by `node/install-sudoers.sh`, in the operator's privileged phase before the hand-off. The file allows only complete `systemctl` commands on this node's own units.
+- Before anything is changed the service account's privileges are checked (`sudo -n -l`). When a grant is missing the wizard stops with the first command it may not run. The unit refresh (`refresh-units.sh`) is still run through `sudo` by the service account; until its grant is decided (see `docs/03-operations/bug-hunt/ops.md`, BH-ops-010) a hand-built node deploys with `--no-systemd --no-start --apply` and the units are refreshed by the operator.
+
+## Parity validation
+
+`deploy/install.sh --validate-only --target DIR --service-user USER --role primary|worker [--set UNIT_PREFIX=P] [--set UI_HOST=H] [--set CC_HOST=H] [--set GATEKEEPER_ADDRESS=IP] [--set PHP_BINARY=P] [--probe] [--json]` compares this node with what the wizard builds and changes nothing. It prints a table `CHECK | EXPECTED | ACTUAL | STATUS` (`OK`, `DIFF`, `SKIP`, `UNKNOWN`) for:
+
+| Group | Checks |
+|---|---|
+| users | the service account exists, `www-data` is in its group |
+| directories | the target, `releases`, `shared` and the storage folders: owner, group and mode |
+| units | every systemd unit against its rendered template |
+| sudoers | the service account's sudoers against the generated file |
+| pools | the PHP-FPM pool and the nginx site against their templates (primary), nginx enabled link |
+| ES CA trust | the installed CA, only when Elasticsearch is HTTPS with verification |
+| scheduler drop-in | the worker-role drop-in on a worker, none on a primary |
+| env keys | every required key (and `APP_KEY`) is in `shared/.env`; names only, values are never printed |
+| release layout | `current` into `releases/`, `current/.env` to `shared/.env`, env mode 640 |
+| DB timezone, Redis ACL | with `--probe` only: `SHOW TimeZone` is UTC, `ACL WHOAMI` is the env user (credentials travel in the environment of the probe, never in arguments) |
+
+Exit codes: `0` every check matches, `1` at least one difference, `2` usage error, `3` a check could not be decided (the same value is `UNKNOWN`). `deploy/parity.sh` is the script behind it and can be run alone.
+
+`deploy/fleet.sh validate --fleet FILE [--host NAME]... [--probe] [--json]` does this for every host of a private fleet file over SSH. The fleet file is JSON, must not be readable by group or others, and lists `hosts[]` with `name`, `ssh` (`user@host`), `role`, `target`, `service_user` and optionally `unit_prefix`, `ui_host`, `cc_host`, `gatekeeper`, `php_binary`, `embedder_bind`, `embedder_port` (the values the wizard rendered the units from; the manifest defaults apply when absent). A host entry that parity would refuse is a usage error (exit 2), not an unreachable host. The parity script is streamed to the host, run from a temporary directory that is removed afterwards, and the report comes back as JSON. Exit codes: as above, plus `4` when a host could not be reached.
+
+## The vmtools role (browser host)
+
+`deploy/vmtools.sh --crawlerx DIR [--apply] [--user NAME] [--max-concurrency N] [--with-embedder] [--prefix DIR] [--json]` builds the browser host (vm-tools): FlareSolverr (version and SHA-256 pinned in `deploy/vmtools/vmtools.json`), the CrawlerX Playwright fetch server (the scripts, `package.json` and `package-lock.json` of the CrawlerX package in the release, `npm ci --omit=dev`, Chromium), the node exporter textfile directory, the 45-minute browser watchdog with its 5-minute timer and the egress probe with its 2-minute timer. `DIR` is the CrawlerX package of a release (`vendor/jooservices/crawlerx`).
+
+- Dry run by default (`WOULD:` lines); `--apply` needs root. Each step prints `OK` when the host already matches and `CHANGED` when it was written, so a second run reports `changed=0` and touches neither systemd nor a service. A changed unit reloads systemd; new FlareSolverr or fetch server files restart only that service.
+- `--prefix DIR` installs into a disposable namespace (no root, no systemd, `UNIT:` lines instead of `systemctl`), which is how the role is tested.
+- `--with-embedder` also installs the shared embedding service (`docs/03-operations/embedder-service.md`): the `embedder` account, the code under `/opt/embedder/app`, the virtual environment, and `embedder.service`; new code restarts the embedder alone.
+- FlareSolverr is replaced only when the downloaded archive matches its checksum; on a mismatch the run stops and the installed FlareSolverr stays as it was (directories and packages of earlier steps may already exist).
+- The browser, the modules and Chromium are installed as the service account, so the services find them. A hand-built `crawlerx-fetch.service` is stopped and kept aside as `crawlerx-fetch.service.retired-<time>` before `playwright.service` takes its name as an alias. A changed unit, a new FlareSolverr or new fetch server files restart that service, and a restart that is due survives a failed run (`/var/lib/xcrawler-vmtools/pending-*`).
+- The playwright unit keeps the `crawlerx-fetch.service` alias used by the earlier hand-built host.
+
+## Fleet rolling deploy
+
+`deploy/fleet.sh deploy --fleet FILE --ref REF [--apply] [--host NAME]... [--tolerance PERCENT] [--minutes M] [--settle SECONDS] [--json]` releases a ref host by host, in the order of the fleet file (put the canary first). `REF` is a branch, a tag or a full commit. Without `--apply` it only prints the plan and makes no connection.
+
+For each host:
+
+1. `node-ops.sh baseline` reads this node's successful fetch attempts of the last `--minutes` (default 5). A baseline that cannot be read stops the host before anything is installed (`undecided`).
+2. `node-ops.sh mark` records the release that runs now as the one a rollback returns to (`shared/previous-release`). A rollback never guesses it from the newest directory, because a failed release stays on disk.
+3. The release step runs on the host: a fresh clone of `REF` from the host's `repo_url` and `deploy/install.sh --non-interactive --config <answers> --ref REF --apply <install_flags>`; `answers` is the private answers file that stays on the host. The installer restores the previous release itself when it fails. A host may carry its own `deploy_command` instead (it receives `$REF`); fleet cannot know what such a command changed, so after a failed `deploy_command` look at the host.
+4. After `--settle` seconds (default 120) the gates run on the host: `staging:readiness`, `health:startup` (web and worker for a primary, worker for a worker), Horizon running, and the throughput of the same window at least `100 - --tolerance` percent (default 50, rounded up) of the baseline. They use the host's own `php_binary` when the fleet file names one.
+5. A failed gate rolls that host back and the rollout stops; later hosts are `skipped`. The rollback takes the installer's deploy lock (it is refused while a deploy runs), switches `current` to the recorded release, and restarts the host's units (the `fpm_unit`, `nginx_unit` and `exporter_unit` of the fleet entry when they are not the defaults) and a scheduler that is running. A gate that cannot be decided stops the rollout without rolling back.
+
+`--tolerance`, `--minutes` and `--settle` are plain decimal numbers (no leading zero).
+
+Exit codes: `0` every host deployed, `1` a release step or a gate failed (the host was rolled back, the rollout stopped), `2` usage error, `3` a gate or the baseline could not be decided, `4` a host could not be reached, `5` a rollback failed (look at the host). When several outcomes happen, the most urgent is kept: `5`, then `4`, then `1`, then `3`. `--json` prints the report: `{ref, stopped_at, hosts: [{name, state, detail, gates}]}` with the states `planned`, `deployed`, `rolled_back`, `rollback_failed`, `deploy_failed`, `undecided`, `unreachable`, `skipped`.
+
+`fleet.sh rollback --fleet FILE --host NAME... [--apply]` returns the named hosts to the release recorded before their last deploy (always explicit hosts; a plan without `--apply`). `fleet.sh status --fleet FILE [--host NAME]... [--json]` reads the current and the recorded earlier release of each host without changing anything.
+
+Until the sudo grant of `refresh-units.sh` is decided (BH-ops-010), a host whose service account cannot refresh its units is not ready for an unattended rollout: with `--no-systemd --no-start` the installer switches `current` but starts nothing, so the gates would test the old processes. Refresh and restart such a host by hand (or leave it out of the fleet deploy) until the grant exists.

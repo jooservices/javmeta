@@ -93,10 +93,6 @@ return [
             'label' => 'Interface language',
             'description' => 'Vietnamese or English for the owner interface; guest browsers still choose their own language locally.',
         ],
-        'ui_guest__rate_limit_per_minute' => [
-            'label' => 'Guest UI requests per minute per IP',
-            'description' => 'Maximum requests per minute from one IP address to the public read-only UI bridge.',
-        ],
         'ui_security__login_required' => [
             'label' => 'Require owner login',
             'description' => 'Protects the UI and admin settings with an owner login session.',
@@ -302,6 +298,34 @@ return [
         'queue__per_source_inflight' => [
             'label' => 'Concurrent jobs per source',
             'description' => 'Maximum number of jobs from one source that may run at the same time.',
+        ],
+        'queue__priority_high_sources' => [
+            'label' => 'High-priority sources (one source code per line)',
+            'description' => 'Jobs of these sources are claimed first in the direct crawl lane.',
+        ],
+        'queue__priority_low_sources' => [
+            'label' => 'Low-priority sources (one source code per line)',
+            'description' => 'Jobs of these sources are claimed last in the direct crawl lane.',
+        ],
+        'queue__priority_recrawl_is_low' => [
+            'label' => 'Recrawls have low priority',
+            'description' => 'When on, recrawls of movies that already exist run after new work (except for high-priority sources).',
+        ],
+        'queue__priority_cap_high' => [
+            'label' => 'Concurrent jobs cap, high priority',
+            'description' => 'Most high-priority jobs that may be claimed and unfinished at the same time; 0 means no limit.',
+        ],
+        'queue__priority_cap_normal' => [
+            'label' => 'Concurrent jobs cap, normal priority',
+            'description' => 'Most normal-priority jobs that may be claimed and unfinished at the same time; 0 means no limit.',
+        ],
+        'queue__priority_cap_low' => [
+            'label' => 'Concurrent jobs cap, low priority',
+            'description' => 'Most low-priority jobs that may be claimed and unfinished at the same time; 0 means no limit.',
+        ],
+        'queue__coverage_exhausted_after_days' => [
+            'label' => 'Days without a new movie before a source counts as exhausted',
+            'description' => 'crawler:coverage-report calls a source exhausted when nothing is pending and it stored no new movie for this many days.',
         ],
         'queue__feed_pool_limit' => [
             'label' => 'Jobs fed per cycle',
@@ -595,6 +619,22 @@ return [
             'label' => 'Maximum blocked rate (%)',
             'description' => 'Alerts when the rate of 403, 429 or Cloudflare responses exceeds this threshold.',
         ],
+        'alerts__entity_rules_enabled' => [
+            'label' => 'Enable entity crawl alert rules',
+            'description' => 'Evaluate movie and performer success and blocked ratios independently.',
+        ],
+        'alerts__entity_success_rate_min_percent' => [
+            'label' => 'Minimum entity success rate (%)',
+            'description' => 'Warn when a movie or performer success rate falls below this percentage; defaults to the global minimum success rate.',
+        ],
+        'alerts__entity_blocked_ratio_max_percent' => [
+            'label' => 'Maximum entity blocked ratio (%)',
+            'description' => 'Warn when a movie or performer blocked ratio exceeds this percentage; defaults to the global maximum blocked ratio.',
+        ],
+        'alerts__entity_min_attempts_in_window' => [
+            'label' => 'Minimum attempts per entity',
+            'description' => 'Do not evaluate an entity ratio until this many attempts fall within the alert window.',
+        ],
         'alerts__pg_connections_max' => [
             'label' => 'Maximum PostgreSQL connections',
             'description' => 'Alerts when the number of client connections exceeds this threshold.',
@@ -607,9 +647,65 @@ return [
             'label' => 'Crawl dispatch metric threshold (seconds)',
             'description' => 'Warning threshold of the javmeta_crawl_dispatch_stale metric; direct alerts use their own threshold above.',
         ],
-        'alerts__backlog_due_min_per_hot_source' => [
-            'label' => 'Minimum due jobs per hot source',
-            'description' => 'Alerts when a crawling source has fewer due jobs than this.',
+        'crawl__browser_housekeeping_enabled' => [
+            'label' => 'Browser housekeeping',
+            'description' => 'Every 5 minutes destroy FlareSolverr sessions that stayed open too long and read the Playwright status.',
+        ],
+        'browser__session_max_age_minutes' => [
+            'label' => 'Maximum FlareSolverr session age (minutes)',
+            'description' => 'A FlareSolverr session seen for longer than this is destroyed. The age counts from the first run that saw the session.',
+        ],
+        'browser__alert_sessions_open' => [
+            'label' => 'Open FlareSolverr sessions warning threshold',
+            'description' => 'Writes a crawl event when more sessions than this are open. 0 turns it off.',
+        ],
+        'browser__alert_playwright_queued' => [
+            'label' => 'Playwright queue warning threshold',
+            'description' => 'Writes a crawl event when more requests than this wait in Playwright. 0 turns it off.',
+        ],
+        'browser__alert_playwright_rss_mb' => [
+            'label' => 'Playwright memory warning threshold (MB)',
+            'description' => 'Writes a crawl event when the Playwright RSS memory exceeds this. 0 turns it off.',
+        ],
+        'observability__family_fetch' => [
+            'label' => 'Fetch metrics',
+            'description' => 'Turn off to stop obs:publish-metrics from sending this metric family to OpenObserve.',
+        ],
+        'observability__family_queue' => [
+            'label' => 'Queue metrics',
+            'description' => 'Turn off to stop obs:publish-metrics from sending this metric family to OpenObserve.',
+        ],
+        'observability__family_workers' => [
+            'label' => 'Worker metrics',
+            'description' => 'Turn off to stop obs:publish-metrics from sending this metric family to OpenObserve.',
+        ],
+        'observability__family_politeness' => [
+            'label' => 'Source politeness metrics',
+            'description' => 'Turn off to stop obs:publish-metrics from sending this metric family to OpenObserve.',
+        ],
+        'observability__family_feed' => [
+            'label' => 'Feed pool metrics',
+            'description' => 'Turn off to stop obs:publish-metrics from sending this metric family to OpenObserve.',
+        ],
+        'observability__family_host' => [
+            'label' => 'Host and release metrics',
+            'description' => 'Turn off to stop obs:publish-metrics from sending this metric family to OpenObserve.',
+        ],
+        'observability__family_quality' => [
+            'label' => 'Data quality and identity metrics',
+            'description' => 'Turn off to stop obs:publish-metrics from sending this metric family to OpenObserve.',
+        ],
+        'observability__family_browser' => [
+            'label' => 'Browser service metrics',
+            'description' => 'Turn off to stop obs:publish-metrics from sending this metric family to OpenObserve.',
+        ],
+        'alerts__backlog_age_max_minutes' => [
+            'label' => 'Due work waiting for more than (minutes)',
+            'description' => 'Alerts when the oldest due item of an enabled source has waited longer than this. 0 turns it off.',
+        ],
+        'alerts__backlog_growth_max_per_hour' => [
+            'label' => 'Maximum backlog growth per hour',
+            'description' => 'Alerts when the due items of an enabled source grow by more than this in one hour. 0 turns it off.',
         ],
         'alerts__min_attempts_in_window' => [
             'label' => 'Minimum attempts in the window',
@@ -1100,7 +1196,7 @@ return [
         'queue_worker_timeout' => 'queue.worker_timeout must exceed timeouts.fetch_service_seconds.',
         'worker_stop_grace' => 'worker.stop_grace_seconds must be at least queue.worker_timeout.',
         'queue_retry_after' => 'queue.retry_after_seconds must exceed queue.worker_timeout.',
-        'browser_gateway_wait' => 'browser.gateway_wait_timeout_ms must exceed the Playwright and FlareSolverr service timeouts.',
-        'browser_gateway_client' => 'browser.gateway_client_timeout_ms must exceed browser.gateway_wait_timeout_ms.',
+        'browser_gateway_wait' => 'browser.gateway_wait_timeout_ms must exceed the Playwright and FlareSolverr service timeouts by at least 10000 ms.',
+        'browser_gateway_client' => 'browser.gateway_client_timeout_ms must exceed browser.gateway_wait_timeout_ms by at least 10000 ms.',
     ],
 ];

@@ -1,6 +1,6 @@
 # Developer guide
 
-This guide describes the checked-in Laravel 13 / PHP 8.5 application, not unmerged feature branches or a verified staging deployment. The UI is plain ES modules in `public/ui`; there is no frontend build step.
+This guide describes the checked-in Laravel 13 / PHP 8.5 application, not unmerged feature branches or a verified staging deployment. The React UI source is in `ui/`; build artifacts are written to `public/web`.
 
 | Task | Start here |
 | --- | --- |

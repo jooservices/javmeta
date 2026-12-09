@@ -1,0 +1,11 @@
+[Unit]
+Description=Browser services watchdog: 45-minute process rule and temp cleanup
+
+[Service]
+Type=oneshot
+User=root
+Environment=BROWSER_USER=@BROWSER_USER@
+Environment=TEXTFILE_DIR=@TEXTFILE_DIR@
+ExecStart=/usr/bin/flock -n /run/xcrawler-browser-watchdog.lock /usr/local/bin/xcrawler-browser-watchdog
+Nice=19
+IOSchedulingClass=idle
