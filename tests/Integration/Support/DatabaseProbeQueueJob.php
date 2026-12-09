@@ -17,6 +17,11 @@ final class DatabaseProbeQueueJob extends Job
         $this->delete();
     }
 
+    public function attempts(): int
+    {
+        return 1;
+    }
+
     public function getJobId(): string
     {
         return 'connection-pool-probe';
