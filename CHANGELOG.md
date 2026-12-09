@@ -6,20 +6,46 @@ Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
 ## [Unreleased]
 
-### Fixed
+## [1.3.0] - 2026-12-09
 
-- The deploy installer no longer runs `ui-tests/render-smoke.mjs`, which rendered the views of the removed legacy UI and made every install of release 1.3.0 stop before its migrations; the two scripts that only exercised that UI are deleted (JOOXCR-738).
+### Added
+
+- Backlog alerts for enabled sources by age and growth: `backlog_age` (the oldest due item has waited longer than `alerts.backlog_age_max_minutes`, default 1440) and `backlog_growth` (the due backlog grew by more than `alerts.backlog_growth_max_per_hour`, default 1000, against a sample kept in the cache). A threshold of 0 turns a rule off. They replace the `backlog_depth` rule, which alerted on a source that was merely caught up (JOOXCR-330).
+- Entity crawl safety alerts (success rate and blocked ratio of movies and performers) that honor the entity notification policies, retry a channel that failed and keep the historical template text (JOOXCR-319).
+- Priority levels for the direct lane: a crawl row is high, normal or low, computed at claim time from database settings (a source in the high or low list, a recrawl while `queue.priority_recrawl_is_low` is on). Workers claim high before normal before low, per-level caps limit the claimed and unfinished direct rows of a level (0 is no cap), and per-level metrics are exported (JOOXCR-328).
+- `crawler:coverage-report` and per-source coverage metrics with a verdict: `not_fully_crawled`, `exhausted` (nothing pending and no new movie for `queue.coverage_exhausted_after_days`, default 7) or `unknown` (JOOXCR-327).
+- `crawler:browser-housekeeping` with metrics and threshold events for the browser host (JOOXCR-687); abandoned browser calls are recorded as `client_abort` and the timeout margin is enforced (JOOXCR-686).
+- Fleet metric streams with family toggles and structured crawl logs (JOOXCR-689), fleet dashboards with `dashboards:sync` and fleet alert rules (JOOXCR-690).
+- Deploy tooling: read-only parity validation and `fleet.sh validate` (JOOXCR-693), the `vmtools` role for the browser host (JOOXCR-694), the fleet rolling deploy with gates, rollback and status (JOOXCR-695), and adoption fixes that keep the `APP_KEY` padding and optional services and write the service sudoers (JOOXCR-692).
+- The shared embedding service with health, models and metrics endpoints and its systemd unit (JOOXCR-696), and `POST /v1/embeddings` with size limits and admission control (JOOXCR-697).
+- A crawl queue row whose job fails before it started is released at once instead of waiting for the reclaim window (JOOXCR-736).
 
 ### Changed
 
+- The egress address of a fetch attempt is recorded by its method (`http` and `curl_impersonate` leave from the node, every other method from the browser host) and not only by the lane (JOOXCR-325).
+- A claim whose job has not started is reclaimed after at most 1.5 times the stale-claim timeout (22.5 minutes by default) instead of up to five hours behind a full queue, and an open rate alert that has had no sample for `javmeta_alerts.stale_event_hours` (24) hours closes without a message (JOOXCR-737).
+- The CI job "Lint and test" has 60 minutes (JOOXCR-735).
 - Raise `jooservices/crawlerx` to `^1.10.0` and `jooservices/client` to `^4.6.0`, declare `ext-mbstring` (the PHP images assert at build time that it is loaded) and update every other Composer and npm package to its latest release (JOOXCR-730, JOOXCR-732).
-- `jooservices/dto` stays at `^3.0`: `jooservices/laravel-logging` v4.0.0 requires DTO `^3.0` and `jooservices/laravel-notifications` v1.0.1 requires DTO `^3.2`, and neither has a release for DTO v4 yet, so Composer cannot resolve DTO 4.0.0 (JOOXCR-730).
-- PHP stays on 8.5.13 for the images, the quality gates and the Composer constraint (`^8.5`, production runs 8.5.13). PHP 8.6.0 is not checked in CI: the pinned phpredis 6.3.0 does not compile on 8.6.0 (compile errors in `redis_array_impl.c` and `redis_session.c`), PECL pcov does not load there (`undefined symbol: INI_BOOL`) and the repository pins the extension to the released commit by design. Revisit when a phpredis release supports PHP 8.6 (JOOXCR-732).
+- `jooservices/dto` stays at `^3.0`: `jooservices/laravel-logging` v4.0.0 requires DTO `^3.0` and `jooservices/laravel-notifications` v1.0.1 requires DTO `^3.2`, and neither has a release for DTO v4 yet (JOOXCR-730).
+- PHP stays on 8.5.13: the pinned phpredis 6.3.0 does not compile on PHP 8.6.0 (JOOXCR-730).
 - Remove two conditions that the newer PHPStan proves redundant (`BackfillPerformerNormalizationCommand::sameValue`, `PerformerIdentityMatcher`); behaviour is unchanged.
 
 ### Removed
 
-- Removed the retired legacy UI shell, `/ui-api`, `/ui-me` and `/ui-admin` routes, controllers, middleware and static assets (JOOXCR-728).
+- The retired legacy UI shell, `/ui-api`, `/ui-me` and `/ui-admin` routes, controllers, middleware and static assets (JOOXCR-728).
+
+### Fixed
+
+- The deploy installer no longer runs `ui-tests/render-smoke.mjs`, which rendered the views of the removed legacy UI and made every install of this release stop before its migrations; the two scripts that only exercised that UI are deleted (JOOXCR-738).
+
+### Database migrations
+
+Two migrations, applied by the deploy on the primary node:
+
+- `2026_11_28_000001_retire_backlog_depth_alert` closes every open `backlog_depth:*` alert without a recovery notice and deletes the `crawl.backlog_by_source_high` template.
+- `2026_12_09_000001_upgrade_entity_alert_notifications` adds the nullable column `notification_policy_events.warning_sent_at`, seeds the notification templates and updates the two entity success-rate templates only where they still hold the historical text.
+
+Rolling back to v1.2.1 needs no schema change: the previous code ignores the new column. The retired template is the exception: v1.2.1 still evaluates `backlog_depth` and would send it without its template, so after a rollback run the template seed that the v1.2.1 migrations use (`app(App\Services\Notifications\NotificationTemplateService::class)->seed()`) to restore it.
 
 ## [1.2.1] - 2026-12-08
 
