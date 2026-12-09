@@ -17,9 +17,7 @@ use App\Services\Dependencies\Probes\QBittorrentProbe;
 use App\Services\Dependencies\Probes\RedisProbe;
 use App\Services\Dependencies\Probes\SentryProbe;
 use App\Services\Dependencies\Probes\TelegramProbe;
-use App\Listeners\PauseWorkerWhenHardDependencyUnavailable;
 use Illuminate\Contracts\Foundation\Application;
-use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\ServiceProvider;
 
 final class DependencyServiceProvider extends ServiceProvider
@@ -41,10 +39,5 @@ final class DependencyServiceProvider extends ServiceProvider
                 Dependency::QBittorrent->value => $app->make(QBittorrentProbe::class),
             ]);
         });
-    }
-
-    public function boot(): void
-    {
-        $this->app['events']->listen(Looping::class, PauseWorkerWhenHardDependencyUnavailable::class);
     }
 }

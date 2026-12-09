@@ -51,7 +51,7 @@ final class DisconnectIdlePostgresConnectionsTest extends IntegrationTestCase
 
         $listeners = Event::getRawListeners()[Looping::class] ?? [];
         self::assertCount(2, $listeners);
-        self::assertSame(PauseWorkerWhenHardDependencyUnavailable::class, $listeners[0]);
+        self::assertSame(PauseWorkerWhenHardDependencyUnavailable::class . '@handle', $listeners[0], 'Laravel discovers the handle() listener once; it must not also be registered by hand.');
         self::assertSame([DisconnectIdlePostgresConnections::class, 'afterQueueLoop'], $listeners[1]);
 
         $result = app('events')->until(new Looping('redis', 'default'));
@@ -88,7 +88,7 @@ final class DisconnectIdlePostgresConnectionsTest extends IntegrationTestCase
         });
         $previousPausable = Worker::$pausable;
         Worker::$pausable = false;
-        $worker = new class ($manager, app('events'), app(ExceptionHandler::class)) extends Worker {
+        $worker = new class ($manager, app('events'), app(ExceptionHandler::class), static fn(): bool => false) extends Worker {
             public function sleep($seconds): void {}
         };
 
