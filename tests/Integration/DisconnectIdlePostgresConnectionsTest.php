@@ -89,7 +89,7 @@ final class DisconnectIdlePostgresConnectionsTest extends IntegrationTestCase
         $previousPausable = Worker::$pausable;
         Worker::$pausable = false;
         $worker = new class ($manager, app('events'), app(ExceptionHandler::class)) extends Worker {
-            protected function sleep($seconds): void {}
+            public function sleep($seconds): void {}
         };
 
         try {
