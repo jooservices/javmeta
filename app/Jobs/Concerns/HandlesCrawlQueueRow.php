@@ -112,8 +112,17 @@ trait HandlesCrawlQueueRow
         $row = app(CrawlQueueRepository::class)->modelQuery(CrawlQueue::class)->find($this->crawlQueueId);
         if (! $row instanceof CrawlQueue
             || $row->status !== CrawlQueue::STATUS_CLAIMED
-            || $row->started_at === null
             || (($this->claimToken ?? null) !== null && $row->locked_by !== $this->claimToken)) {
+            return;
+        }
+
+        if ($row->started_at === null) {
+            // The job failed before it marked the row started (for example the database restarted): without this the
+            // claim would wait for the long backlog window of the unstarted claims.
+            if (($this->claimToken ?? null) !== null) {
+                app(CrawlQueueService::class)->releaseUnstartedClaim($row);
+            }
+
             return;
         }
 
