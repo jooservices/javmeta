@@ -6,6 +6,10 @@ Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
 ## [Unreleased]
 
+### Changed
+
+- Notes on release 1.3.0 added after its review (JOOXCR-740). The quiet closing of a stale rate alert compares the start of the event, not the time of its last sample, with `javmeta_alerts.stale_event_hours`; JOOXCR-740 tracks the change to the last sample. The migration `2026_11_28_000001_retire_backlog_depth_alert` also marks the pending recovery of already resolved `backlog_depth:*` alerts as completed, so those recovery notices are not sent. It deletes the `crawl.backlog_by_source_high` template together with its revisions, so after a rollback the template seed restores the default text and settings only and operator edits are lost; the NAS backup `db-xcrawler` of 2026-12-09 holds them.
+
 ### Fixed
 
 - The deploy installer no longer runs `ui-tests/render-smoke.mjs`, which rendered the views of the removed legacy UI and made every install of release 1.3.0 stop before its migrations; the two scripts that only exercised that UI are deleted (JOOXCR-738).
