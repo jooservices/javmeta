@@ -294,16 +294,12 @@ final class CrawlQueueServiceTest extends TestCase
         $this->assertNotNull($row->last_failed_at);
     }
 
-    public function test_unstarted_claims_wait_for_the_queue_backlog_window_before_reclaiming(): void
+    public function test_unstarted_claims_wait_a_bounded_window_before_reclaiming(): void
     {
+        // The window of a claim whose job has not started is the stale-claim timeout plus half of it, never the five hours of a full queue:
+        // the stuck-queue alert fires after 30 minutes, so a lost job must be back in the queue before that.
         $claimTimeout = 900;
-        $queueDepth = max(
-            (int) config('javmeta_queues.depth_limit', 100),
-            (int) config('javmeta_queues.browser_depth_limit', 100),
-            (int) config('javmeta_queues.retry.depth_limit', 10),
-        );
-        $workerTimeout = (int) config('javmeta_queues.worker_timeout', 180);
-        $queueBacklogWindow = $queueDepth * $workerTimeout;
+        $window = 1350;
         $waiting = CrawlQueue::factory()->create([
             'status' => CrawlQueue::STATUS_CLAIMED,
             'claimed_at' => now()->subSeconds($claimTimeout + 1),
@@ -311,7 +307,7 @@ final class CrawlQueueServiceTest extends TestCase
         ]);
         $expired = CrawlQueue::factory()->create([
             'status' => CrawlQueue::STATUS_CLAIMED,
-            'claimed_at' => now()->subSeconds($queueBacklogWindow + 1),
+            'claimed_at' => now()->subSeconds($window + 1),
             'started_at' => null,
         ]);
 

@@ -11,6 +11,9 @@ return [
     'channels' => ['telegram'],
     'evaluate_interval_seconds' => 60,
     'window_minutes' => 15,
+    // Hours after which an open rate alert that has had no sample is closed quietly.
+    'stale_event_hours' => 24,
+
     'success_rate_min_percent' => 85,
     'success_rate_critical_percent' => 70,
     'blocked_ratio_max_percent' => 10,
