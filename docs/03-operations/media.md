@@ -30,7 +30,6 @@ All media settings appear automatically under **Cài đặt → Xử lý media**
 ```sh
 /home/joos/Workspaces/scripts/docker/runtime php@8.5 php vendor/bin/phpunit tests/Feature/Media
 /home/joos/Workspaces/scripts/docker/runtime media python -m pytest -c tools/media-worker/pytest.ini tools/media-worker/tests
-/home/joos/Workspaces/scripts/docker/runtime node node ui-tests/render-smoke.mjs
 ```
 
 The shared runtime initially lacked pytest. Installed pytest 9.1.1 once with `runtime media python -m pip install pytest`; this is a runtime prerequisite, never a per-job/build installation. Generated red/blue video verifies preview files, a scene cut at 2 seconds and unchanged input bytes. No catalog-wide scan, real library access or live migration is needed for these tests.

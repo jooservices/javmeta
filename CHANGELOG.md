@@ -34,6 +34,10 @@ Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
 - The retired legacy UI shell, `/ui-api`, `/ui-me` and `/ui-admin` routes, controllers, middleware and static assets (JOOXCR-728).
 
+### Fixed
+
+- The deploy installer no longer runs `ui-tests/render-smoke.mjs`, which rendered the views of the removed legacy UI and made every install of this release stop before its migrations; the two scripts that only exercised that UI are deleted (JOOXCR-738).
+
 ### Database migrations
 
 Two migrations, applied by the deploy on the primary node:

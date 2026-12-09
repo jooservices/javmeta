@@ -10,7 +10,7 @@ script="$root/deploy/install.sh"
 if bash "$script" --non-interactive > "$fixture/log" 2>&1; then fail 'missing answers accepted'; fi
 grep -q 'REF' "$fixture/log" || fail 'missing REF diagnostic'
 grep -q 'REPO_URL' "$fixture/log" || fail 'missing repository diagnostic'
-mkdir -p "$fixture/bin" "$fixture/repo/storage" "$fixture/repo/ui-tests"
+mkdir -p "$fixture/bin" "$fixture/repo/storage"
 export CALLS="$fixture/calls"
 cat > "$fixture/bin/stub" <<'STUB'
 #!/usr/bin/env bash
@@ -38,7 +38,7 @@ if [[ "${0##*/}" == php && "$*" == *staging:readiness* && "${FAIL_STEP:-}" == re
 if [[ "${0##*/}" == sudo && "${FAIL_STEP:-}" == restart && "$*" == *restart* ]]; then exit 1; fi
 if [[ "${0##*/}" == sudo && "${FAIL_STEP:-}" == privileges && "$*" == *' -l '* ]]; then exit 1; fi
 if [[ "${0##*/}" == curl && "${FAIL_STEP:-}" == readiness ]]; then exit 1; fi
-if [[ "${0##*/}" == node && "${FAIL_STEP:-}" == ui ]]; then exit 1; fi
+if [[ "${0##*/}" == npm && "${FAIL_STEP:-}" == ui ]]; then exit 1; fi
 if [[ "${0##*/}" == php && "${FAIL_STEP:-}" == import && "$*" == *settings:import-env* ]]; then exit 1; fi
 if [[ "${0##*/}" == php && "${FAIL_STEP:-}" == worker-bootstrap && "$*" == *settings:assert-worker-bootstrap* ]]; then exit 1; fi
 if [[ "${0##*/}" == pg_restore ]]; then printf ';     dbname: fixture\n'; fi
@@ -50,7 +50,7 @@ git init -q -b candidate "$fixture/repo"
 git -C "$fixture/repo" config user.name test
 git -C "$fixture/repo" config user.email test@example.test
 mkdir -p "$fixture/repo/ui"
-touch "$fixture/repo/artisan" "$fixture/repo/storage/.gitkeep" "$fixture/repo/ui-tests/render-smoke.mjs" "$fixture/repo/ui/.keep"
+touch "$fixture/repo/artisan" "$fixture/repo/storage/.gitkeep" "$fixture/repo/ui/.keep"
 git -C "$fixture/repo" add .
 git -C "$fixture/repo" -c core.hooksPath=/dev/null commit -qm 'test: Fixture'
 git -C "$fixture/repo" tag v-test
@@ -103,6 +103,7 @@ rm -- "$fixture/node/current"
 bash "$script" --non-interactive --config "$fixture/answers.json" --skip-os-install --apply > "$fixture/log" 2>&1
 [[ "$(readlink "$fixture/node/current")" != "$fixture/node/releases/old" ]] || fail 'release not activated'
 grep -q 'artisan health:startup --role=web' "$CALLS" || fail 'primary startup health omitted web role'
+! grep -q 'render-smoke' "$CALLS" || fail 'installer still runs the render smoke of the removed legacy UI'
 grep -q 'artisan health:startup --role=worker' "$CALLS" || fail 'primary startup health omitted worker role'
 startup_line="$(grep -n 'health:startup --role=web' "$CALLS" | head -1 | cut -d: -f1)"
 refresh_line="$(grep -n 'refresh-units.sh' "$CALLS" | grep -v ' -n -l ' | head -1 | cut -d: -f1)"

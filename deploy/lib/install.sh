@@ -392,7 +392,6 @@ apply_release() {
   ln -s "$base/shared/storage" storage
   step 'Install authoritative production dependencies' composer install --no-dev --classmap-authoritative --no-interaction --prefer-dist
   step 'Build the React UI' build_ui
-  step 'UI render smoke' node ui-tests/render-smoke.mjs
   step 'Startup health on staged release' startup_health
   if [[ "${answers[NODE_ROLE]}" == worker ]]; then
     step 'Verify primary imported worker settings' php artisan settings:assert-worker-bootstrap

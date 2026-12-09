@@ -12,7 +12,6 @@ Start with the changed areas:
 
 ```bash
 /home/joos/Workspaces/scripts/docker/runtime php@8.5 php vendor/bin/phpunit tests/Unit/Docs/SettingsReferenceTest.php tests/Feature/Docs/ApiCookbookTest.php
-/home/joos/Workspaces/scripts/docker/runtime node node ui-tests/render-smoke.mjs
 /home/joos/Workspaces/scripts/docker/runtime node node ui-tests/docs-cookbook.mjs
 ```
 
