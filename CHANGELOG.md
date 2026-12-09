@@ -6,6 +6,10 @@ Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
 ## [Unreleased]
 
+### Fixed
+
+- The deploy installer no longer runs `ui-tests/render-smoke.mjs`, which rendered the views of the removed legacy UI and made every install of release 1.3.0 stop before its migrations; the two scripts that only exercised that UI are deleted (JOOXCR-738).
+
 ### Changed
 
 - Raise `jooservices/crawlerx` to `^1.10.0` and `jooservices/client` to `^4.6.0`, declare `ext-mbstring` (the PHP images assert at build time that it is loaded) and update every other Composer and npm package to its latest release (JOOXCR-730, JOOXCR-732).
