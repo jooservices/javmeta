@@ -10,14 +10,21 @@ use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use App\Services\Workers\WorkerIdleTracker;
 use Laravel\Horizon\Events\MasterSupervisorLooped;
 use Laravel\Horizon\Events\SupervisorLooped;
 use Throwable;
 
 final class DisconnectIdlePostgresConnections
 {
+    public function __construct(private readonly WorkerIdleTracker $idle) {}
+
     public function afterQueueLoop(Looping $event): void
     {
+        if (! $this->idle->shouldDisconnect()) {
+            return;
+        }
+
         $this->disconnectIdleConnections();
     }
 

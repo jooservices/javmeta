@@ -651,6 +651,7 @@
   "ops.notConnected": "Không kết nối",
   "ops.overviewFootnote": "Phim mới theo giờ và CPU node trong bảng thống kê production đang ghi 0 nên không vẽ ở đây; CPU thật của từng node nằm ở tab Hạ tầng và Node (lấy từ Prometheus).",
   "ops.pg.connections": "Kết nối ({used} / {max})",
+  "ops.pg.roleBudget": "Current role: {used} / {limit} connections ({percent} of limit)",
   "ops.pg.dbLine": "Database xcrawler: {n} kết nối · {size}",
   "ops.points": "điểm",
   "ops.prevPeriod": "Kỳ trước",

@@ -12,6 +12,7 @@ use App\Logging\ArrayLogStore;
 use App\Events\DownloadLinkSearchUpdated;
 use App\Events\SourceCircuitOpened;
 use App\Listeners\DisconnectIdlePostgresConnections;
+use App\Listeners\TrackWorkerJobCompletion;
 use App\Listeners\Nodes\NodeEnrollmentSubscriber;
 use App\Listeners\RecordDownloadLinkSearchUpdate;
 use App\Listeners\SendSourceCircuitAlert;
@@ -41,6 +42,7 @@ use App\Services\Persist\MoviePersister;
 use App\Services\Persist\PerformerPersister;
 use App\Services\Observability\NodeEgressProbe;
 use App\Services\Ui\UiLoginStateRecorder;
+use App\Services\Workers\WorkerIdleTracker;
 use App\Services\Report\ProcWorkerProcessSource;
 use App\Services\Report\WorkerProcessSource;
 use Illuminate\Contracts\Foundation\Application;
@@ -66,6 +68,7 @@ class AppServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        $this->app->singleton(WorkerIdleTracker::class);
         // UI API (v2) limits per client address. Registered when the limiter is first used, not at boot: resolving it at boot
         // would bind its cache store to the database connection of that moment.
         $this->callAfterResolving(RateLimiter::class, static function (RateLimiter $limiter): void {
@@ -78,6 +81,8 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(JobProcessing::class, [WorkerBusyStateListener::class, 'processing']);
         Event::listen(JobProcessed::class, [WorkerBusyStateListener::class, 'processed']);
         Event::listen(JobFailed::class, [WorkerBusyStateListener::class, 'processed']);
+        Event::listen(JobProcessed::class, TrackWorkerJobCompletion::class);
+        Event::listen(JobFailed::class, TrackWorkerJobCompletion::class);
         $this->app->booted(static function (): void {
             Event::listen(Looping::class, [DisconnectIdlePostgresConnections::class, 'afterQueueLoop']);
             Event::listen(ScheduledTaskFinished::class, [DisconnectIdlePostgresConnections::class, 'afterScheduledTask']);

@@ -27,11 +27,7 @@ final class AlertRuleEvaluator
                 ? $this->globalRateMeasurement($snapshot, 'blocked', 'blocked_ratio_max_percent')
                 : $this->entityRateMeasurement($source, 'blocked', false, $snapshot),
             'source_success_rate' => $this->sourceRateMeasurement($source, $snapshot),
-            'postgres_connections' => $snapshot['postgres_connections'] === null ? null : [
-                'value' => $snapshot['postgres_connections'],
-                'threshold' => max(1, (int) config('javmeta_alerts.pg_connections_max', 45)),
-                'context' => [],
-            ],
+            'postgres_connections' => $this->postgresConnectionsMeasurement($snapshot),
             'dispatch_age' => [
                 'value' => $snapshot['has_due_work'] ? ($snapshot['dispatch_age_seconds'] ?? -1) : 0,
                 'threshold' => max(1, (int) config('javmeta_alerts.dispatch_age_max_seconds', 60)),
@@ -146,8 +142,8 @@ final class AlertRuleEvaluator
     private function capacityRules(array $snapshot, array &$rules): void
     {
         $connections = $snapshot['postgres_connections'];
-        $connectionsThreshold = max(1, (int) config('javmeta_alerts.pg_connections_max', 45));
-        if ($connections !== null && $connections > $connectionsThreshold) {
+        $connectionsThreshold = $this->postgresConnectionsThreshold($snapshot);
+        if ($connections !== null && $connectionsThreshold !== null && $connections > $connectionsThreshold) {
             $rules['postgres_connections'] = $this->condition($connections, $connectionsThreshold, [], 'critical');
         }
 
@@ -159,6 +155,38 @@ final class AlertRuleEvaluator
                 'due_items' => array_sum($snapshot['due_by_source']),
             ]);
         }
+    }
+
+    /** @param AlertSnapshot $snapshot */
+    private function postgresConnectionsThreshold(array $snapshot): ?int
+    {
+        $absoluteOverride = config('javmeta_alerts.pg_connections_max');
+        if (is_numeric($absoluteOverride)) {
+            return max(1, (int) $absoluteOverride);
+        }
+
+        $roleLimit = $snapshot['postgres_connection_limit'] ?? null;
+        if (! is_int($roleLimit) || $roleLimit < 1) {
+            return null;
+        }
+
+        $percent = max(1, min(100, (int) config('javmeta_alerts.pg_connections_max_percent', 60)));
+
+        return max(1, (int) floor($roleLimit * $percent / 100));
+    }
+
+    /** @param AlertSnapshot $snapshot
+     * @return array{value: float|int, threshold: float|int, context: array<string, mixed>}|null
+     */
+    private function postgresConnectionsMeasurement(array $snapshot): ?array
+    {
+        $connections = $snapshot['postgres_connections'];
+        $threshold = $this->postgresConnectionsThreshold($snapshot);
+        if ($connections === null || $threshold === null) {
+            return null;
+        }
+
+        return ['value' => $connections, 'threshold' => $threshold, 'context' => []];
     }
 
     /**

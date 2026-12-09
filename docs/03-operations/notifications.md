@@ -137,7 +137,7 @@ and `php artisan alerts:list --hours=24` to inspect history.
 | Crawl success rate | Overall 2xx ratio below configured minimum, with enough attempts | Below 85% in 15 minutes and at least 100 attempts |
 | Per-source success rate | Enabled source falls below the same minimum with enough attempts | Below 85% |
 | Blocked ratio | 403, 429 or Cloudflare-marked attempts exceed configured maximum | Above 10% |
-| PostgreSQL connections | Client connections exceed configured maximum | Above 45 |
+| PostgreSQL connections | Current-role client connections exceed the configured role-limit threshold | Above 60% of the current role limit; an explicitly configured `alerts.pg_connections_max` absolute override takes precedence |
 | Dispatch age | Due work exists without a recent feed-pool dispatch | Above 60 seconds |
 | Due work waiting too long | The oldest due pending item of an enabled source has waited longer than the limit | More than 1440 minutes |
 | Due backlog growing | The due backlog of an enabled source grew by more than the limit in an hour | More than 1000 items per hour |

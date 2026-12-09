@@ -63,6 +63,10 @@ Two migrations, applied by the deploy on the primary node:
 
 Rolling back to v1.2.1 needs no schema change: the previous code ignores the new column. The retired template is the exception: v1.2.1 still evaluates `backlog_depth` and would send it without its template, so after a rollback run the template seed that the v1.2.1 migrations use (`app(App\Services\Notifications\NotificationTemplateService::class)->seed()`) to restore it.
 
+### Fixed
+
+- (Pending JOOXCR-372) Healthy queue dependency checks no longer stop later loop listeners; idle worker PostgreSQL sessions recycle after 30 seconds, the role connection alert defaults to 60% of the current role limit, and the Command Center shows role usage.
+
 ## [1.2.1] - 2026-12-08
 
 ### Fixed

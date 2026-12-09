@@ -15,6 +15,7 @@ use Carbon\CarbonImmutable;
  *     oldest_due_age_by_source: array<string, int>,
  *     due_growth_per_hour_by_source: array<string, int>,
  *     postgres_connections: int|null,
+ *     postgres_connection_limit?: int|null,
  *     dispatch_age_seconds: int|null,
  *     has_due_work: bool
  * }

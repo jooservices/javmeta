@@ -525,6 +525,7 @@ final class OperationsTest extends V2TestCase
         $this->assertCount(2, $data['series']['xcrawler']);
         $this->assertEquals(16.1, $data['series']['xcrawler'][0]['v']);
         $this->assertEquals(['conn' => 92.0, 'connXcrawler' => 56.0, 'max' => 300.0], array_intersect_key($data['deps']['postgres'], array_flip(['conn', 'connXcrawler', 'max'])));
+        $this->assertSame(['roleConn' => null, 'roleLimit' => null, 'rolePercent' => null], array_intersect_key($data['deps']['postgres'], array_flip(['roleConn', 'roleLimit', 'rolePercent'])));
         $this->assertEquals(['clients' => 325.0, 'memBytes' => null, 'opsPerSec' => null], $data['deps']['redis']);
         $this->assertSame('green', $data['deps']['elasticsearch']['color']);
         $this->assertEquals(['connections' => 235.0, 'up' => true], $data['deps']['mongo']);

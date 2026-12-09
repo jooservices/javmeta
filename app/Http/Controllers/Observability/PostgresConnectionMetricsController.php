@@ -7,11 +7,12 @@ namespace App\Http\Controllers\Observability;
 use App\Observability\MetricStreams;
 use App\Services\Workers\HorizonWorkerLayout;
 use App\Services\Workers\PostgresConnectionBudget;
+use App\Services\Observability\PostgresConnectionUsage;
 use Illuminate\Http\Response;
 
 final class PostgresConnectionMetricsController
 {
-    public function __invoke(HorizonWorkerLayout $layout, PostgresConnectionBudget $budget): Response
+    public function __invoke(HorizonWorkerLayout $layout, PostgresConnectionBudget $budget, PostgresConnectionUsage $usage): Response
     {
         $summary = $budget->summary($layout->configuredFleetWorkerCount());
         $metrics = [
@@ -21,6 +22,12 @@ final class PostgresConnectionMetricsController
             MetricStreams::NAMES['postgres_connection_demand_warning_threshold'] => $summary['warning_threshold'],
             MetricStreams::NAMES['postgres_connection_demand_warning'] => $summary['warning'] ? 1 : 0,
         ];
+        $roleUsage = $usage->snapshot();
+        if ($roleUsage['connections'] !== null && $roleUsage['limit'] !== null && $roleUsage['percent'] !== null) {
+            $metrics[MetricStreams::NAMES['postgres_role_connections_used']] = $roleUsage['connections'];
+            $metrics[MetricStreams::NAMES['postgres_role_connections_max']] = $roleUsage['limit'];
+            $metrics[MetricStreams::NAMES['postgres_role_connection_utilization']] = $roleUsage['percent'] / 100;
+        }
         $lines = [];
         foreach ($metrics as $name => $value) {
             $lines[] = '# TYPE ' . $name . ' gauge';
