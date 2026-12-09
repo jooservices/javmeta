@@ -358,6 +358,29 @@ final class AlertEvaluationServiceTest extends TestCase
         self::assertNull(AlertEvent::query()->where('rule', 'success_rate')->firstOrFail()->getAttribute('resolved_at'));
     }
 
+    public function test_an_open_rate_alert_without_a_sample_for_a_day_is_closed_without_a_message(): void
+    {
+        $this->useSnapshot($this->snapshot(100, 80));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+        $sentBefore = count($this->sent);
+
+        // Less than a day later and still too few attempts: the event stays open.
+        $this->travel(23)->hours();
+        $this->useSnapshot($this->snapshot(99, 99));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+        self::assertNull(AlertEvent::query()->where('rule', 'success_rate')->firstOrFail()->getAttribute('resolved_at'));
+
+        // After a day without a sample nobody can act on it any more: it closes quietly.
+        $this->travel(2)->hours();
+        $this->useSnapshot($this->snapshot(99, 99));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        $event = AlertEvent::query()->where('rule', 'success_rate')->firstOrFail();
+        self::assertNotNull($event->getAttribute('resolved_at'));
+        self::assertNotNull($event->getAttribute('recovery_completed_at'));
+        self::assertCount($sentBefore, $this->sent);
+    }
+
     public function test_a_missing_growth_sample_does_not_resolve_an_open_growth_alert_but_a_measured_zero_does(): void
     {
         $this->useSnapshot($this->snapshot(100, 100, ['due_growth_per_hour_by_source' => ['javdb' => 1500]]));

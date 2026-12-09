@@ -132,6 +132,8 @@ final class AlertEvaluationService
     {
         $measurement = $this->rules->measurement($rule, $snapshot);
         if ($measurement === null && $this->needsRateSample($rule, $snapshot)) {
+            $this->closeIfStale($event);
+
             return;
         }
         $value = $measurement['value'] ?? (float) $event['value'];
@@ -157,6 +159,27 @@ final class AlertEvaluationService
         if ($templateKey !== null && $event['recovery_completed_at'] !== null) {
             app(\App\Services\Notifications\NotificationPolicyDispatcher::class)->resolveCause($templateKey, $rule);
         }
+    }
+
+    /**
+     * A rate alert that has had no sample for a whole day describes a state nobody can measure or act on any more, so it
+     * closes quietly instead of staying open (and counted as active) forever.
+     *
+     * @param array<string, mixed> $event
+     */
+    private function closeIfStale(array &$event): void
+    {
+        $startedAt = $event['started_at'] ?? null;
+        if ($startedAt === null) {
+            return;
+        }
+
+        $staleAfter = now()->subHours(max(1, (int) config('javmeta_alerts.stale_event_hours', 24)));
+        if (\Illuminate\Support\Carbon::parse($startedAt)->greaterThan($staleAfter)) {
+            return;
+        }
+
+        $this->persistEvent($event, ['resolved_at' => now(), 'recovery_completed_at' => now()]);
     }
 
     /** @param array{severity: string, value: float|int, threshold: float|int, context: array<string, mixed>} $condition */

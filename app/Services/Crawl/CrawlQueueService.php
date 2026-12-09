@@ -337,7 +337,9 @@ final class CrawlQueueService
         );
         $workerTimeout = max(1, (int) config('javmeta_queues.worker_timeout', 180));
 
-        return max($configuredTimeout, $queueDepth * $workerTimeout);
+        // A claim whose job has not started may be waiting behind a full queue, but never longer than half again the stale-claim
+        // timeout: the stuck-queue alert fires after 30 minutes, so a lost job has to be back in the queue before that.
+        return max($configuredTimeout, min($queueDepth * $workerTimeout, intdiv($configuredTimeout * 3, 2)));
     }
     private function pacingWaitBudgetMicroseconds(): int
     {
