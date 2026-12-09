@@ -18,6 +18,7 @@ RUN apt-get update \
     && { for attempt in 1 2 3; do pecl install mongodb-2.5.5 pcov-1.0.12 && break; [ "$attempt" -lt 3 ] || exit 1; sleep 5; done; } \
     && docker-php-ext-enable mongodb pcov \
     && docker-php-ext-install intl pcntl pdo_pgsql pdo_mysql \
+    && php -r 'if (!extension_loaded("mbstring")) { fwrite(STDERR, "mbstring is missing\n"); exit(1); }' \
     && rm -rf /var/lib/apt/lists/* /tmp/pear \
     && mkdir -p /tmp/composer-cache \
     && chmod 1777 /tmp/composer-cache

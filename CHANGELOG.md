@@ -6,6 +6,13 @@ Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
 ## [Unreleased]
 
+### Changed
+
+- Raise `jooservices/crawlerx` to `^1.10.0` and `jooservices/client` to `^4.6.0`, declare `ext-mbstring` (the PHP images assert at build time that it is loaded) and update every other Composer and npm package to its latest release (JOOXCR-730, JOOXCR-732).
+- `jooservices/dto` stays at `^3.0`: `jooservices/laravel-logging` v4.0.0 requires DTO `^3.0` and `jooservices/laravel-notifications` v1.0.1 requires DTO `^3.2`, and neither has a release for DTO v4 yet, so Composer cannot resolve DTO 4.0.0 (JOOXCR-730).
+- PHP stays on 8.5.13 for the images, the quality gates and the Composer constraint (`^8.5`, production runs 8.5.13). PHP 8.6.0 is not checked in CI: the pinned phpredis 6.3.0 does not compile on 8.6.0 (compile errors in `redis_array_impl.c` and `redis_session.c`), PECL pcov does not load there (`undefined symbol: INI_BOOL`) and the repository pins the extension to the released commit by design. Revisit when a phpredis release supports PHP 8.6 (JOOXCR-732).
+- Remove two conditions that the newer PHPStan proves redundant (`BackfillPerformerNormalizationCommand::sameValue`, `PerformerIdentityMatcher`); behaviour is unchanged.
+
 ### Removed
 
 - Removed the retired legacy UI shell, `/ui-api`, `/ui-me` and `/ui-admin` routes, controllers, middleware and static assets (JOOXCR-728).
