@@ -60,7 +60,7 @@ collect_answers() {
     while IFS= read -r service; do
       key="SERVICE_${service^^}_ENABLED"
       ask "$key" "Enable optional $service service? (1/0)" false
-    done < <(jq -r '.services[] | select(.optional) | .id' "$manifest")
+    done < <(jq -r '.services[] | select(.optional and (.mandatory | not)) | .id' "$manifest")
   fi
   for key in REDIS_PREFIX CACHE_PREFIX HORIZON_PREFIX; do answers[$key]="${answers[$key]//@APP_NAME@/${answers[APP_NAME]}}"; done
   answers[MONGO_AUTH_SOURCE]="${answers[MONGO_AUTH_SOURCE]//@MONGO_DATABASE@/${answers[MONGO_DATABASE]}}"
@@ -108,6 +108,14 @@ collect_answers() {
       answers[$enabled]=1
     done < <(jq -r '.services[] | select(.optional) | . as $s | .fields[] | [.key, $s.id] | join("|")' "$manifest")
   fi
+  # A mandatory service (Sentry) is always on: an explicit disable is refused, and its required answers are then checked like any other.
+  while IFS= read -r service; do
+    enabled="SERVICE_${service^^}_ENABLED"
+    if [[ "${answers[$enabled]:-0}" == 0 ]] && { [[ -v "flags[$enabled]" || -v "$enabled" ]] || { [[ -n "$config" ]] && jq -e --arg k "$enabled" 'has($k)' "$config" >/dev/null; }; }; then
+      die "The $service service is mandatory on every node and cannot be disabled."
+    fi
+    answers[$enabled]=1
+  done < <(jq -r '.services[] | select(.mandatory) | .id' "$manifest")
   while IFS='|' read -r key label secret required service; do
     answers[$key]="${answers[$key]//@TARGET_DIR@/${answers[TARGET_DIR]}}"
     answers[$key]="${answers[$key]//@MONGO_DATABASE@/${answers[MONGO_DATABASE]}}"

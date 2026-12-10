@@ -819,6 +819,7 @@
       "label": "Sentry DSN",
       "validation": "sentry",
       "optional": true,
+      "mandatory": true,
       "fields": [
         {
           "key": "JAVMETA_SENTRY_DSN",

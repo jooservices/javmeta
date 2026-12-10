@@ -218,6 +218,31 @@ final class SmokeCommandTest extends TestCase
         self::assertStringContainsString('[SKIPPED] openobserve:', $output);
     }
 
+    public function test_a_production_node_without_a_sentry_dsn_fails_the_readiness_check(): void
+    {
+        $this->app['env'] = 'production';
+        config()->set(['sentry.dsn' => '']);
+
+        $exitCode = Artisan::call('javmeta:smoke');
+        $output = Artisan::output();
+
+        self::assertSame(1, $exitCode, $output);
+        self::assertStringContainsString('[FAIL] sentry: Sentry has no DSN', $output);
+        self::assertStringNotContainsString('[SKIPPED] sentry:', $output);
+    }
+
+    public function test_a_staging_node_without_a_sentry_dsn_also_fails_the_readiness_check(): void
+    {
+        $this->app['env'] = 'staging';
+        config()->set(['sentry.dsn' => '']);
+
+        $exitCode = Artisan::call('javmeta:smoke');
+        $output = Artisan::output();
+
+        self::assertSame(1, $exitCode, $output);
+        self::assertStringContainsString('[FAIL] sentry: Sentry has no DSN', $output);
+    }
+
     public function test_openobserve_probe_is_checked_when_enabled(): void
     {
         config()->set('openobserve.enabled', true);

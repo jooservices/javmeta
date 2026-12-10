@@ -135,7 +135,7 @@ for ref in candidate v-test "$sha"; do
   bash "$script" --non-interactive --config "$fixture/answers.json" --ref "$ref" --skip-os-install --no-start --apply > "$fixture/log" 2>&1
   [[ "$(git -C "$fixture/node/current" rev-parse HEAD)" == "$sha" ]] || fail 'wrong selected commit'
 done
-! grep -q '^JAVMETA_SENTRY_DSN=' "$fixture/node/shared/.env" || fail 'disabled Sentry was enabled by an env value'
+grep -q '^JAVMETA_SENTRY_DSN=' "$fixture/node/shared/.env" || fail 'mandatory Sentry was dropped from the env'
 grep -q '^MONGO_AUTH_SOURCE="fixture"$' "$fixture/node/shared/.env" || fail 'Mongo auth source did not follow selected database'
 if bash "$script" --non-interactive --config "$fixture/answers.json" --ci-check > "$fixture/log" 2>&1; then fail 'empty explicit CI gate accepted'; fi
 grep -q 'requires CI_CHECKS' "$fixture/log" || fail 'missing CI gate diagnostic'
@@ -200,12 +200,19 @@ done
 grep -q '^TELEGRAM_BOT_TOKEN="123:hand-built"$' "$adopt/shared/.env" || fail 'Telegram setting dropped on adoption'
 grep -q '^EXTRA_UNMANAGED=kept=$' "$adopt/shared/.env" || fail 'unmanaged key changed on adoption'
 ! grep -q 'hand-built-token\|123:hand-built' "$fixture/log" || fail 'adopted secret leaked into the log'
-# An operator who disables a service explicitly keeps it disabled even when the node already has its settings.
+# Sentry is mandatory: an operator cannot disable it, even on a node that already has its settings.
 rm -rf "$adopt"; mkdir -p "$adopt/shared"
 printf 'JAVMETA_SENTRY_DSN=https://public@sentry.invalid/1\n' > "$adopt/shared/.env"; chmod 600 "$adopt/shared/.env"
 jq '.SERVICE_SENTRY_ENABLED="0"' "$fixture/adopt.json" > "$fixture/disable.json"; chmod 600 "$fixture/disable.json"
-bash "$script" --non-interactive --config "$fixture/disable.json" --target "$adopt" --skip-os-install --no-systemd --no-start --apply > "$fixture/log" 2>&1 || fail 'adoption with an explicit disable failed'
-! grep -q '^JAVMETA_SENTRY_DSN=' "$adopt/shared/.env" || fail 'explicitly disabled Sentry was re-enabled'
+if bash "$script" --non-interactive --config "$fixture/disable.json" --target "$adopt" --skip-os-install --no-systemd --no-start --apply > "$fixture/log" 2>&1; then fail 'mandatory Sentry was disabled by the operator'; fi
+grep -q 'mandatory' "$fixture/log" || fail 'missing diagnostic for a disabled mandatory service'
+grep -q '^JAVMETA_SENTRY_DSN=' "$adopt/shared/.env" || fail 'refused disable changed the env'
+# A production install without any Sentry DSN stops before it changes anything and names the key.
+nosentry="$fixture/nosentry"
+jq '.JAVMETA_SENTRY_DSN=""' "$fixture/answers.json" > "$fixture/nodsn.json"; chmod 600 "$fixture/nodsn.json"
+if bash "$script" --non-interactive --config "$fixture/nodsn.json" --target "$nosentry" --skip-os-install --no-systemd --no-start --apply > "$fixture/log" 2>&1; then fail 'install without a Sentry DSN accepted'; fi
+grep -q 'JAVMETA_SENTRY_DSN' "$fixture/log" || fail 'missing diagnostic naming JAVMETA_SENTRY_DSN'
+[[ ! -e "$nosentry/current" && ! -e "$nosentry/releases" ]] || fail 'install without a Sentry DSN changed the node'
 # The operator is not the service account and the OS packages are not installed here: the sudoers still gets written.
 : > "$CALLS"
 jq '.SERVICE_USER="svc-other"' "$fixture/answers.json" > "$fixture/other.json"; chmod 600 "$fixture/other.json"
