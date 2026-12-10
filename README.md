@@ -112,6 +112,7 @@ Anything worth keeping in the old PostgreSQL 17 database has to be exported with
 | API keys, scopes, limits | Quản trị in the UI; [keys, scopes and tested curl examples](docs/developer-guide/api-cookbook.md) |
 | Run, stop and recover staging | [staging-runbook.md](docs/03-operations/staging-runbook.md) (`php artisan staging:readiness` is the one-command health answer) |
 | Staging and UAT, deploy, reset | [environments.md](docs/03-operations/environments.md) |
+| Production rules (nothing is switched off; Sentry is mandatory) | [production-rules.md](docs/03-operations/production-rules.md) |
 | Backups and restore | [backup.md](docs/03-operations/backup.md) |
 | Sample dataset for tests and UAT | [sample-dataset.md](docs/03-operations/sample-dataset.md) |
 | Measured response times | [performance.md](docs/03-operations/performance.md) |

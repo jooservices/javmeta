@@ -299,7 +299,10 @@ final class DeploymentSmokeCheck
     private function sentryCheck(HubInterface $sentry): array
     {
         if (trim((string) config('sentry.dsn', '')) === '') {
-            return $this->check('sentry', 'skipped', 'Sentry is disabled by configuration.');
+            // Every node that is not a developer or test machine reports its errors: a missing DSN is a defect, not a setting.
+            return app()->environment(['local', 'testing'])
+                ? $this->check('sentry', 'skipped', 'Sentry is disabled by configuration.')
+                : $this->check('sentry', 'fail', 'Sentry has no DSN: every production and staging node must report its errors.');
         }
 
         try {
