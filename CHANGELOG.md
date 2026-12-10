@@ -6,11 +6,17 @@ Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-11
+
 ### Changed
 
 - Sentry is mandatory on every node (JOOXCR-742): `deploy/manifest.json` marks the service `mandatory`, so the installer turns it on, refuses `SERVICE_SENTRY_ENABLED=0` and stops before it changes anything when `JAVMETA_SENTRY_DSN` is empty; `staging:readiness` and `javmeta:smoke` fail (they no longer skip) the `sentry` check on a node whose `APP_ENV` is not `local` or `testing`. The rule that nothing on production is switched off without the owner's approval is in `docs/03-operations/production-rules.md`.
 - Raise `jooservices/crawlerx` to `^1.10.1`: AiSex reads the redesigned Avnator listing and profile, and Yuira reads its new `/products/` listing and product markup, so both sources crawl again (JOOXCR-744, JOOXCR-745). The Yuira listing seed is `https://yuira.jp/products/` (it was `/allproduct/?orderby=date`); the CrawlerX fixtures of `aisex` and `yuira` are refreshed and their last-page captures are declared single-page in the pagination contract test.
 - Notes on release 1.3.0 added after its review (JOOXCR-740). The quiet closing of a stale rate alert compares the start of the event, not the time of its last sample, with `javmeta_alerts.stale_event_hours`; JOOXCR-740 tracks the change to the last sample. The migration `2026_11_28_000001_retire_backlog_depth_alert` also marks the pending recovery of already resolved `backlog_depth:*` alerts as completed, so those recovery notices are not sent. It deletes the `crawl.backlog_by_source_high` template together with its revisions, so after a rollback the template seed restores the default text and settings only and operator edits are lost; the NAS backup `db-xcrawler` of 2026-12-09 holds them.
+
+### Database migrations
+
+None. Rolling back to v1.3.0 needs no schema change.
 
 ## [1.3.0] - 2026-12-09
 
