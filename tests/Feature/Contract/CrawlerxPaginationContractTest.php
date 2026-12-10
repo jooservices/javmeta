@@ -43,6 +43,9 @@ final class CrawlerxPaginationContractTest extends CrawlerxContractTestCase
         'fairway|list-release.html',
         'fairway|list-reserve.html',
         'muteki|listing-page1.html',
+        // JOOXCR-744 and JOOXCR-745: the last page of a listing has no next page by definition.
+        'aisex|listing-last-page.html',
+        'yuira|listing-last-page.html',
     ];
 
     /** @return array<string, array{string, string, string, string}> */

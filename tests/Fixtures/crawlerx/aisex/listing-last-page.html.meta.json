@@ -1,0 +1,10 @@
+{
+  "source_url": "https://www.aisex.jp/actress/?page=10",
+  "final_url": "https://www.aisex.jp/actress/?page=10",
+  "captured_at": "2026-12-10T15:10:04.065Z",
+  "http_status": 200,
+  "content_hash": "00232225b58e97861881c517ee6f25aeca3206ea245147037b3c2194bedda7a7",
+  "target_type": "performer_listing",
+  "fetch_method": "playwright",
+  "sanitized": true
+}

@@ -1,0 +1,10 @@
+{
+  "source_url": "https://yuira.jp/products/page/24/",
+  "final_url": "https://yuira.jp/products/page/24/",
+  "captured_at": "2026-12-10T15:15:46.001Z",
+  "http_status": 200,
+  "content_hash": "b0e4b9fdb82380c87a8c2d4412b5c1e0b5ef84880cc9aa9aedf5975b890edabc",
+  "target_type": "listing",
+  "fetch_method": "playwright",
+  "sanitized": true
+}

@@ -1,0 +1,10 @@
+{
+  "source_url": "https://yuira.jp/products/yuira-%e5%8c%a0%e3%83%ad%e3%83%bc%e3%82%b7%e3%83%a7%e3%83%b3-%e6%a1%9c-200ml-%e6%97%a5%e6%9c%ac%e8%a3%bd%e9%a6%99%e3%82%8a%e4%bb%98%e3%81%8d/",
+  "final_url": "https://yuira.jp/products/yuira-%e5%8c%a0%e3%83%ad%e3%83%bc%e3%82%b7%e3%83%a7%e3%83%b3-%e6%a1%9c-200ml-%e6%97%a5%e6%9c%ac%e8%a3%bd%e9%a6%99%e3%82%8a%e4%bb%98%e3%81%8d/",
+  "captured_at": "2026-12-10T15:16:34.912Z",
+  "http_status": 200,
+  "content_hash": "b04a7def095922f63f439369332821d78ace115df98d44eae165ceb4bb18f9c2",
+  "target_type": "detail",
+  "fetch_method": "playwright",
+  "sanitized": true
+}

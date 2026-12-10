@@ -1,10 +1,10 @@
 {
-  "source_url": "https://yuira.jp/allproduct/?orderby=date",
-  "final_url": "https://yuira.jp/allproduct/?orderby=date",
-  "captured_at": "2026-11-12T12:48:24.800Z",
+  "source_url": "https://yuira.jp/products/",
+  "final_url": "https://yuira.jp/products/",
+  "captured_at": "2026-12-10T15:15:28.408Z",
   "http_status": 200,
-  "content_hash": "ce2fbd969467fa631a96823ef33df7a55c923018aa242a96ef1d7b2c31bcc8f4",
+  "content_hash": "f51574a90ceb9b2d19cba21a88662c978884a08563afa09dcb4ce4f7be590fc1",
   "target_type": "listing",
-  "fetch_method": "http",
+  "fetch_method": "playwright",
   "sanitized": true
 }
