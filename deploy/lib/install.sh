@@ -39,6 +39,7 @@ load_answers() {
 collect_answers() {
   local row key value required secret label missing=() service enabled line
   local -A adopted=()
+  local sentry_alias=""
   while IFS='|' read -r key value; do
     allowed[$key]=1
     if [[ -v "$key" ]]; then answers[$key]="${!key}"; else answers[$key]="$value"; fi
@@ -71,7 +72,7 @@ collect_answers() {
       [[ "$line" == *=* ]] || continue
       key="${line%%=*}"
       value="${line#*=}"
-      [[ -v "allowed[$key]" && "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || continue
+      [[ ( -v "allowed[$key]" || "$key" == SENTRY_LARAVEL_DSN ) && "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || continue
       # Release identity comes from the exact fetched commit during apply_release.
       [[ "$key" != SENTRY_RELEASE ]] || continue
       # Generated values use single-quoted dotenv strings. Never source operator input.
@@ -81,6 +82,8 @@ collect_answers() {
         value="${value//\\\"/\"}"
         value="${value//\\\\/\\}"
       elif [[ "$value" == \'*\' ]]; then value="${value:1:${#value}-2}"; fi
+      # SENTRY_LARAVEL_DSN is the documented alternative of JAVMETA_SENTRY_DSN: remember it, the canonical key wins.
+      if [[ "$key" == SENTRY_LARAVEL_DSN ]]; then sentry_alias="$value"; continue; fi
       adopted[$key]="$value"
       # URI is derived later from the individually confirmed Mongo credentials.
       if [[ "$key" == MONGO_URI && -n "${answers[MONGO_PASSWORD]}" ]]; then continue; fi
@@ -99,6 +102,7 @@ collect_answers() {
         fi
       fi
     done < "${answers[TARGET_DIR]}/shared/.env"
+    [[ -n "${answers[JAVMETA_SENTRY_DSN]:-}" || -z "$sentry_alias" ]] || answers[JAVMETA_SENTRY_DSN]="$sentry_alias"
     # An optional service the node already runs stays enabled unless the operator decided otherwise;
     # otherwise its settings (Sentry, tokens, embedder, Ollama, Telegram) would be dropped from the env.
     while IFS='|' read -r key service; do

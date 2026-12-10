@@ -207,6 +207,17 @@ jq '.SERVICE_SENTRY_ENABLED="0"' "$fixture/adopt.json" > "$fixture/disable.json"
 if bash "$script" --non-interactive --config "$fixture/disable.json" --target "$adopt" --skip-os-install --no-systemd --no-start --apply > "$fixture/log" 2>&1; then fail 'mandatory Sentry was disabled by the operator'; fi
 grep -q 'mandatory' "$fixture/log" || fail 'missing diagnostic for a disabled mandatory service'
 grep -q '^JAVMETA_SENTRY_DSN=' "$adopt/shared/.env" || fail 'refused disable changed the env'
+# A node that only has the documented alias SENTRY_LARAVEL_DSN is adopted: the alias becomes the canonical DSN.
+alias="$fixture/alias"
+rm -rf "$alias"; mkdir -p "$alias/shared"
+printf 'SENTRY_LARAVEL_DSN=https://alias@sentry.invalid/2\n' > "$alias/shared/.env"; chmod 600 "$alias/shared/.env"
+bash "$script" --non-interactive --config "$fixture/adopt.json" --target "$alias" --skip-os-install --no-systemd --no-start --apply > "$fixture/log" 2>&1 || { cat "$fixture/log" >&2; fail 'a node with only SENTRY_LARAVEL_DSN was refused'; }
+grep -q '^JAVMETA_SENTRY_DSN=.*alias@sentry.invalid/2' "$alias/shared/.env" || fail 'the SENTRY_LARAVEL_DSN alias was not adopted as JAVMETA_SENTRY_DSN'
+# The canonical key wins over the alias.
+rm -rf "$alias"; mkdir -p "$alias/shared"
+printf 'SENTRY_LARAVEL_DSN=https://alias@sentry.invalid/2\nJAVMETA_SENTRY_DSN=https://canonical@sentry.invalid/3\n' > "$alias/shared/.env"; chmod 600 "$alias/shared/.env"
+bash "$script" --non-interactive --config "$fixture/adopt.json" --target "$alias" --skip-os-install --no-systemd --no-start --apply > "$fixture/log" 2>&1 || { cat "$fixture/log" >&2; fail 'a node with both DSN keys was refused'; }
+grep -q '^JAVMETA_SENTRY_DSN=.*canonical@sentry.invalid/3' "$alias/shared/.env" || fail 'the alias overrode the canonical JAVMETA_SENTRY_DSN'
 # A production install without any Sentry DSN stops before it changes anything and names the key.
 nosentry="$fixture/nosentry"
 jq '.JAVMETA_SENTRY_DSN=""' "$fixture/answers.json" > "$fixture/nodsn.json"; chmod 600 "$fixture/nodsn.json"
