@@ -926,6 +926,11 @@ final class SettingsService
     }
 
     /** The value the code ships with, before anything saved in the database applies. */
+    public function isNullable(string $key): bool
+    {
+        return (bool) ($this->definitions()[$key]['nullable'] ?? false);
+    }
+
     public function defaultValue(string $key): mixed
     {
         return $this->default($key);

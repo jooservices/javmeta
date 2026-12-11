@@ -68,6 +68,7 @@ final class AlertSnapshotReaderTest extends IntegrationTestCase
         self::assertSame(['alert-source' => 1], $snapshot['due_by_source']);
         self::assertTrue($snapshot['has_due_work']);
         self::assertNotNull($snapshot['postgres_connections']);
+        self::assertNotNull($snapshot['postgres_connection_limit']);
     }
 
     public function test_entity_attempt_query_uses_an_index_and_stays_under_200_milliseconds_at_production_size(): void

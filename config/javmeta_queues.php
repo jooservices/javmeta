@@ -46,6 +46,7 @@ return [
     'direct_workers_per_queue' => null,
     'worker_queue_overrides' => [],
     'worker_node_overrides' => [],
+    'postgres_disconnect_idle_seconds' => (int) env('JAVMETA_POSTGRES_DISCONNECT_IDLE_SECONDS', 30),
     'postgres_connection_budget' => [
         'role_limit' => (int) env('JAVMETA_POSTGRES_ROLE_CONNECTION_LIMIT', 120),
         'reserve' => (int) env('JAVMETA_POSTGRES_CONNECTION_RESERVE', 30),

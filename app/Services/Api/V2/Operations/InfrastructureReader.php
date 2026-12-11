@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Api\V2\Operations;
 
+use App\Services\Observability\PostgresConnectionUsage;
 use Carbon\CarbonImmutable;
 use stdClass;
 use Illuminate\Support\Facades\Cache;
@@ -15,6 +16,8 @@ use Throwable;
 final class InfrastructureReader
 {
     private const CPU_QUERY = '100 - avg by (instance)(rate(node_cpu_seconds_total{mode="idle"}[5m]))*100';
+
+    public function __construct(private readonly PostgresConnectionUsage $postgresConnections) {}
 
     /** @return array{data: array<string, mixed>, meta: array<string, mixed>} */
     public function read(): array
@@ -142,6 +145,7 @@ final class InfrastructureReader
     /** @return array<string, array<string, mixed>> */
     private function dependencies(string $base): array
     {
+        $postgresUsage = $this->postgresConnections->snapshot();
         $health = $this->query($base, 'elasticsearch_cluster_health_status');
         $color = null;
         foreach ($health as $series) {
@@ -162,6 +166,9 @@ final class InfrastructureReader
                 'conn' => $this->one($base, 'sum(pg_stat_activity_count)'),
                 'connXcrawler' => $this->one($base, 'sum(pg_stat_activity_count{datname="xcrawler"})'),
                 'max' => $this->one($base, 'max(pg_settings_max_connections)'),
+                'roleConn' => $postgresUsage['connections'],
+                'roleLimit' => $postgresUsage['limit'],
+                'rolePercent' => $postgresUsage['percent'],
                 'sizeBytes' => $this->one($base, 'pg_database_size_bytes{datname="xcrawler"}'),
                 'series' => $this->range($base, 'sum(pg_stat_activity_count)'),
             ],

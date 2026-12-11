@@ -636,8 +636,12 @@ return [
             'description' => 'Chỉ đánh giá tỷ lệ của một loại dữ liệu khi có ít nhất số lần thử này trong cửa sổ cảnh báo.',
         ],
         'alerts__pg_connections_max' => [
-            'label' => 'Số kết nối PostgreSQL tối đa',
-            'description' => 'Cảnh báo khi số kết nối client vượt ngưỡng này.',
+            'label' => 'Ngưỡng tuyệt đối cũ cho cảnh báo kết nối PostgreSQL',
+            'description' => 'Không bắt buộc. Khi được đặt, số tuyệt đối này được ưu tiên hơn ngưỡng phần trăm theo giới hạn role.',
+        ],
+        'alerts__pg_connections_max_percent' => [
+            'label' => 'Ngưỡng cảnh báo kết nối PostgreSQL theo phần trăm (%)',
+            'description' => 'Cảnh báo khi số kết nối của role PostgreSQL hiện tại vượt quá tỷ lệ này trong giới hạn kết nối của role.',
         ],
         'alerts__dispatch_age_max_seconds' => [
             'label' => 'Chưa điều phối crawl quá (giây)',

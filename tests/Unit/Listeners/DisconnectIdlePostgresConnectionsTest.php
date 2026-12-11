@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Listeners;
 
 use App\Listeners\DisconnectIdlePostgresConnections;
+use App\Services\Workers\WorkerIdleTracker;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Console\Events\ScheduledTaskFinished;
@@ -13,6 +14,7 @@ use Illuminate\Database\Connection;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Carbon;
 use Laravel\Horizon\Events\MasterSupervisorLooped;
 use Laravel\Horizon\Events\SupervisorLooped;
 use Laravel\Horizon\MasterSupervisor;
@@ -25,8 +27,15 @@ use Tests\TestCase;
 
 final class DisconnectIdlePostgresConnectionsTest extends TestCase
 {
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
     public function test_queue_loop_disconnects_idle_postgres_connections_and_skips_other_drivers(): void
     {
+        $this->ageWorkerIdleTime();
         config(['database.connections' => [
             'pgsql' => ['driver' => 'pgsql'],
             'sqlite' => ['driver' => 'sqlite'],
@@ -40,8 +49,18 @@ final class DisconnectIdlePostgresConnectionsTest extends TestCase
         app(DisconnectIdlePostgresConnections::class)->afterQueueLoop(new Looping('redis', 'default'));
     }
 
+    public function test_queue_loop_keeps_the_connection_open_during_busy_worker_activity(): void
+    {
+        config(['database.connections' => ['pgsql' => ['driver' => 'pgsql']]]);
+        DB::shouldReceive('connection')->never();
+        DB::shouldReceive('disconnect')->never();
+
+        app(DisconnectIdlePostgresConnections::class)->afterQueueLoop(new Looping('redis', 'default'));
+    }
+
     public function test_queue_loop_keeps_a_connection_with_an_active_transaction(): void
     {
+        $this->ageWorkerIdleTime();
         config(['database.connections' => ['pgsql' => ['driver' => 'pgsql']]]);
         $connection = Mockery::mock(Connection::class);
         $connection->shouldReceive('transactionLevel')->twice()->andReturn(1);
@@ -57,6 +76,7 @@ final class DisconnectIdlePostgresConnectionsTest extends TestCase
 
     public function test_queue_loop_logs_a_connection_release_error_without_interrupting_the_worker(): void
     {
+        $this->ageWorkerIdleTime();
         config(['database.connections' => ['pgsql' => ['driver' => 'pgsql']]]);
         DB::shouldReceive('connection')->once()->with('pgsql')->andThrow(new RuntimeException('connection failed'));
         Log::shouldReceive('warning')->once()->with(
@@ -107,5 +127,11 @@ final class DisconnectIdlePostgresConnectionsTest extends TestCase
 
         $listener->afterScheduleWorkStarted(new CommandStarting('inspire', new ArrayInput([]), new NullOutput()));
         $listener->afterScheduleWorkStarted(new CommandStarting('schedule:work', new ArrayInput([]), new NullOutput()));
+    }
+
+    private function ageWorkerIdleTime(): void
+    {
+        app(WorkerIdleTracker::class)->jobFinished();
+        Carbon::setTestNow(now()->addSeconds(30));
     }
 }

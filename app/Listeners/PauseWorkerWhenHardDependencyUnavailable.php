@@ -11,7 +11,7 @@ final class PauseWorkerWhenHardDependencyUnavailable
 {
     public function __construct(private readonly DependencyMonitor $dependencies) {}
 
-    public function handle(Looping $event): bool
+    public function handle(Looping $event): ?bool
     {
         foreach ($this->dependencies->statuses() as $status) {
             if ($status['hard'] && ! $status['available']) {
@@ -19,6 +19,6 @@ final class PauseWorkerWhenHardDependencyUnavailable
             }
         }
 
-        return true;
+        return null;
     }
 }

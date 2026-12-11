@@ -10,6 +10,10 @@ Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
 - Documentation: one Sentry project, `xcrawler`, serves production, staging and UAT; the environment (`SENTRY_ENVIRONMENT` = `production`, `staging` or `uat`) tells them apart. This replaces the separate `xcrawler_staging` project of the rules of JOOXCR-742 (JOOXCR-749).
 
+### Fixed
+
+- Healthy queue dependency checks no longer stop later loop listeners; the PostgreSQL session of an idle queue worker is released after 30 seconds without a job (every attempt, a retryable exception included, restarts that timer), the role connection alert defaults to 60% of the current role limit (a percentage that rounds to zero still alerts at one connection; the legacy absolute override can be cleared in Settings), the metric `javmeta_postgres_role_connection_utilization` keeps three decimals, and the Command Center shows the role usage in Vietnamese and English. The release assumes Redis for the queue and the cache, as on the production nodes (JOOXCR-372).
+
 ## [1.3.1] - 2026-12-11
 
 ### Changed
