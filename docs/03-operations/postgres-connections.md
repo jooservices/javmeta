@@ -108,7 +108,9 @@ restart those workers through the normal deployment procedure. This disables
 queue-loop connection recycling while leaving the dependency pause behavior
 intact. Read the same grouped `pg_stat_activity` query before and after the
 rollback; compare the application role's total and its idle/active counts by
-`client_addr`. Restore the setting to `30` to re-enable recycling. Do not change
+`client_addr`. Restore the setting to `30` to re-enable recycling, and restart the
+workers again: they keep the value they loaded at start (`config/javmeta_queues.php`),
+so changing the environment alone leaves recycling disabled. Do not change
 the PostgreSQL role limit or server settings as part of this rollback.
 
 The implementation does not use a pooler, change prepared-statement behavior,
