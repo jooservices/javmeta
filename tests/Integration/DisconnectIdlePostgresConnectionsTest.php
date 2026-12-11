@@ -88,11 +88,11 @@ final class DisconnectIdlePostgresConnectionsTest extends IntegrationTestCase
         });
         $previousPausable = Worker::$pausable;
         Worker::$pausable = false;
-        $worker = new class ($manager, app('events'), app(ExceptionHandler::class), static fn(): bool => false) extends Worker {
-            public function sleep($seconds): void {}
-        };
 
         try {
+            $worker = new class ($manager, app('events'), app(ExceptionHandler::class), static fn(): bool => false) extends Worker {
+                public function sleep($seconds): void {}
+            };
             $exitCode = $worker->daemon('scripted', 'default', new WorkerOptions(
                 name: 'connection-pool-test',
                 force: true,
