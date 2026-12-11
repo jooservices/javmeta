@@ -31,5 +31,5 @@ test('the infrastructure view shows current PostgreSQL role usage against its li
   }));
 
   await page.goto('/admin/infrastructure');
-  await expect(page.getByText('Current role: 50 / 200 connections (25% of limit)')).toBeVisible();
+  await expect(page.getByText('Role hiện tại: 50 / 200 kết nối (25% giới hạn)')).toBeVisible();
 });

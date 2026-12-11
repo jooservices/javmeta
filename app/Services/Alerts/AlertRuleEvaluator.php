@@ -172,7 +172,7 @@ final class AlertRuleEvaluator
 
         $percent = max(1, min(100, (int) config('javmeta_alerts.pg_connections_max_percent', 60)));
 
-        return max(1, (int) floor($roleLimit * $percent / 100));
+        return (int) floor($roleLimit * $percent / 100);
     }
 
     /** @param AlertSnapshot $snapshot

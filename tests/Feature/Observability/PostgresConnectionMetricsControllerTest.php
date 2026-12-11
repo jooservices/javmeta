@@ -40,7 +40,7 @@ final class PostgresConnectionMetricsControllerTest extends TestCase
         self::assertStringContainsString("javmeta_postgres_connection_demand 17\n", (string) $response->getContent());
         self::assertStringContainsString("javmeta_postgres_connection_role_limit 100\n", (string) $response->getContent());
         self::assertStringContainsString("javmeta_postgres_connection_budget_limit 80\n", (string) $response->getContent());
-        self::assertMatchesRegularExpression('/javmeta_postgres_connection_demand_warning_threshold 75(?:\.0)?\n/', (string) $response->getContent());
+        self::assertMatchesRegularExpression('/javmeta_postgres_connection_demand_warning_threshold 75(?:\.0+)?\n/', (string) $response->getContent());
         self::assertStringContainsString("javmeta_postgres_connection_demand_warning 0\n", (string) $response->getContent());
         self::assertFalse($response->headers->has('Set-Cookie'));
     }
@@ -58,7 +58,31 @@ final class PostgresConnectionMetricsControllerTest extends TestCase
 
         self::assertStringContainsString("javmeta_postgres_role_connections_used 40\n", $content);
         self::assertStringContainsString("javmeta_postgres_role_connections_max 200\n", $content);
-        self::assertStringContainsString("javmeta_postgres_role_connection_utilization 0.2\n", $content);
+        self::assertStringContainsString("javmeta_postgres_role_connection_utilization 0.200\n", $content);
+    }
+
+    /** @return array<string, array{int, string}> */
+    public static function utilizationRatios(): array
+    {
+        return [
+            '12 of 200 is 6 percent' => [12, '0.060'],
+            '118 of 200 is 59 percent' => [118, '0.590'],
+            '122 of 200 is 61 percent' => [122, '0.610'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('utilizationRatios')]
+    public function test_the_utilization_ratio_keeps_three_decimals(int $connections, string $expected): void
+    {
+        config([
+            'database.default' => 'pgsql',
+            'database.connections' => ['pgsql' => ['driver' => 'pgsql']],
+        ]);
+        $this->mockPostgresUsage($connections, 200);
+
+        $content = (string) $this->get('/metrics')->assertOk()->getContent();
+
+        self::assertStringContainsString("javmeta_postgres_role_connection_utilization {$expected}\n", $content);
     }
 
     private function mockPostgresUsage(int $connections, int $limit): void

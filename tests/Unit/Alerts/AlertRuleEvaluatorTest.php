@@ -117,6 +117,18 @@ final class AlertRuleEvaluatorTest extends TestCase
         self::assertArrayNotHasKey('postgres_connections', (new AlertRuleEvaluator())->evaluate($snapshot));
     }
 
+    public function test_a_percentage_that_rounds_down_to_zero_still_alerts_at_one_connection(): void
+    {
+        config(['javmeta_alerts.pg_connections_max' => null, 'javmeta_alerts.pg_connections_max_percent' => 1]);
+        $snapshot = $this->snapshot([], postgresConnections: 1);
+        $snapshot['postgres_connection_limit'] = 20;
+
+        $rules = (new AlertRuleEvaluator())->evaluate($snapshot);
+
+        self::assertSame(0, $rules['postgres_connections']['threshold']);
+        self::assertSame(1.0, $rules['postgres_connections']['value']);
+    }
+
     public function test_a_caught_up_source_raises_no_backlog_alert(): void
     {
         $rules = (new AlertRuleEvaluator())->evaluate($this->snapshot(

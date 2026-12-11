@@ -31,7 +31,7 @@ final class PostgresConnectionMetricsController
         $lines = [];
         foreach ($metrics as $name => $value) {
             $lines[] = '# TYPE ' . $name . ' gauge';
-            $lines[] = $name . ' ' . (is_float($value) ? sprintf('%.1f', $value) : (string) $value);
+            $lines[] = $name . ' ' . (is_float($value) ? sprintf('%.3f', $value) : (string) $value);
         }
 
         return response(implode("\n", $lines) . "\n", 200, [

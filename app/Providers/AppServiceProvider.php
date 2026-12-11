@@ -51,6 +51,7 @@ use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Routing\Events\RouteMatched;
+use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
@@ -81,8 +82,8 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(JobProcessing::class, [WorkerBusyStateListener::class, 'processing']);
         Event::listen(JobProcessed::class, [WorkerBusyStateListener::class, 'processed']);
         Event::listen(JobFailed::class, [WorkerBusyStateListener::class, 'processed']);
-        Event::listen(JobProcessed::class, TrackWorkerJobCompletion::class);
-        Event::listen(JobFailed::class, TrackWorkerJobCompletion::class);
+        // JobAttempted follows every attempt, a retryable exception included, so a retry does not look like an idle worker.
+        Event::listen(JobAttempted::class, TrackWorkerJobCompletion::class);
         $this->app->booted(static function (): void {
             Event::listen(Looping::class, [DisconnectIdlePostgresConnections::class, 'afterQueueLoop']);
             Event::listen(ScheduledTaskFinished::class, [DisconnectIdlePostgresConnections::class, 'afterScheduledTask']);

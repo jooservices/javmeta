@@ -10,6 +10,10 @@ Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
 - Documentation: one Sentry project, `xcrawler`, serves production, staging and UAT; the environment (`SENTRY_ENVIRONMENT` = `production`, `staging` or `uat`) tells them apart. This replaces the separate `xcrawler_staging` project of the rules of JOOXCR-742 (JOOXCR-749).
 
+### Fixed
+
+- Healthy queue dependency checks no longer stop later loop listeners; the PostgreSQL session of an idle queue worker is released after 30 seconds without a job (every attempt, a retryable exception included, restarts that timer), the role connection alert defaults to 60% of the current role limit (a percentage that rounds to zero still alerts at one connection; the legacy absolute override can be cleared in Settings), the metric `javmeta_postgres_role_connection_utilization` keeps three decimals, and the Command Center shows the role usage in Vietnamese and English. The release assumes Redis for the queue and the cache, as on the production nodes (JOOXCR-372).
+
 ## [1.3.1] - 2026-12-11
 
 ### Changed
@@ -62,10 +66,6 @@ Two migrations, applied by the deploy on the primary node:
 - `2026_12_09_000001_upgrade_entity_alert_notifications` adds the nullable column `notification_policy_events.warning_sent_at`, seeds the notification templates and updates the two entity success-rate templates only where they still hold the historical text.
 
 Rolling back to v1.2.1 needs no schema change: the previous code ignores the new column. The retired template is the exception: v1.2.1 still evaluates `backlog_depth` and would send it without its template, so after a rollback run the template seed that the v1.2.1 migrations use (`app(App\Services\Notifications\NotificationTemplateService::class)->seed()`) to restore it.
-
-### Fixed
-
-- (Pending JOOXCR-372) Healthy queue dependency checks no longer stop later loop listeners; idle worker PostgreSQL sessions recycle after 30 seconds, the role connection alert defaults to 60% of the current role limit, and the Command Center shows role usage.
 
 ## [1.2.1] - 2026-12-08
 

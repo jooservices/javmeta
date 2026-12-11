@@ -45,6 +45,14 @@ about 4.6–7.6 seconds per worker per day. This is an upper-bound estimate, not
 measured connection-open count. The 30-second idle guard avoids that churn for
 busy queues while reclaiming connections from quiet queues.
 
+### Precondition: Redis for the queue and the cache
+
+The idle release runs in the queue loop before the worker asks for its next job. It assumes the
+queue and the cache stores are Redis, as on the production nodes (`QUEUE_CONNECTION=redis`,
+`CACHE_STORE=redis`). With `CACHE_STORE=database` the worker reads the paused-queue state from
+PostgreSQL in every loop, which reopens the connection that was just released and keeps it open
+during the empty-queue sleep. That combination is not supported for workers.
+
 ## Alert and Command Center
 
 The `postgres_connections` alert counts client sessions whose `usename` is

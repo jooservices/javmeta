@@ -6,8 +6,11 @@ namespace Tests\Unit\Listeners;
 
 use App\Listeners\TrackWorkerJobCompletion;
 use App\Services\Workers\WorkerIdleTracker;
+use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
+use Illuminate\Support\Facades\Event;
+use RuntimeException;
 use Illuminate\Support\Carbon;
 use Mockery;
 use Tests\TestCase;
@@ -20,17 +23,26 @@ final class TrackWorkerJobCompletionTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_successful_job_completion_restarts_the_idle_timer(): void
+    public function test_a_successful_attempt_restarts_the_idle_timer(): void
     {
-        $this->assertCompletionRestartsTimer(Mockery::mock(JobProcessed::class));
+        $this->assertAttemptRestartsTimer(new JobAttempted('redis', Mockery::mock(\Illuminate\Contracts\Queue\Job::class)));
     }
 
-    public function test_failed_job_completion_restarts_the_idle_timer(): void
+    public function test_a_retryable_exception_restarts_the_idle_timer_too(): void
     {
-        $this->assertCompletionRestartsTimer(Mockery::mock(JobFailed::class));
+        $this->assertAttemptRestartsTimer(new JobAttempted('redis', Mockery::mock(\Illuminate\Contracts\Queue\Job::class), new RuntimeException('retry me')));
     }
 
-    private function assertCompletionRestartsTimer(JobProcessed|JobFailed $event): void
+    public function test_the_listener_is_registered_for_every_attempt_and_not_only_for_the_final_outcome(): void
+    {
+        $registered = static fn(string $event): bool => in_array(TrackWorkerJobCompletion::class, Event::getRawListeners()[$event] ?? [], true);
+
+        self::assertTrue($registered(JobAttempted::class));
+        self::assertFalse($registered(JobProcessed::class));
+        self::assertFalse($registered(JobFailed::class));
+    }
+
+    private function assertAttemptRestartsTimer(JobAttempted $event): void
     {
         Carbon::setTestNow('2026-12-09 10:00:00');
         $tracker = app(WorkerIdleTracker::class);
