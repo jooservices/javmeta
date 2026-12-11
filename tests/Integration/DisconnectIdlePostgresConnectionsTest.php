@@ -81,6 +81,10 @@ final class DisconnectIdlePostgresConnectionsTest extends IntegrationTestCase
         $failed = 0;
         Event::listen(\Illuminate\Queue\Events\JobProcessed::class, static function () use (&$processed): void {
             $processed++;
+        });
+        // JobAttempted is the last event of an attempt and is the one that restarts the idle timer: the thirty seconds
+        // must pass after it, as they would after the real last attempt.
+        Event::listen(\Illuminate\Queue\Events\JobAttempted::class, static function (): void {
             Carbon::setTestNow(now()->addSeconds(30));
         });
         Event::listen(\Illuminate\Queue\Events\JobFailed::class, static function () use (&$failed): void {
