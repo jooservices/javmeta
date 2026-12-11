@@ -10,7 +10,7 @@ script="$root/deploy/install.sh"
 if bash "$script" --non-interactive > "$fixture/log" 2>&1; then fail 'missing answers accepted'; fi
 grep -q 'REF' "$fixture/log" || fail 'missing REF diagnostic'
 grep -q 'REPO_URL' "$fixture/log" || fail 'missing repository diagnostic'
-mkdir -p "$fixture/bin" "$fixture/repo/storage" "$fixture/repo/ui-tests"
+mkdir -p "$fixture/bin" "$fixture/repo/storage"
 export CALLS="$fixture/calls"
 cat > "$fixture/bin/stub" <<'STUB'
 #!/usr/bin/env bash
@@ -38,7 +38,7 @@ if [[ "${0##*/}" == php && "$*" == *staging:readiness* && "${FAIL_STEP:-}" == re
 if [[ "${0##*/}" == sudo && "${FAIL_STEP:-}" == restart && "$*" == *restart* ]]; then exit 1; fi
 if [[ "${0##*/}" == sudo && "${FAIL_STEP:-}" == privileges && "$*" == *' -l '* ]]; then exit 1; fi
 if [[ "${0##*/}" == curl && "${FAIL_STEP:-}" == readiness ]]; then exit 1; fi
-if [[ "${0##*/}" == node && "${FAIL_STEP:-}" == ui ]]; then exit 1; fi
+if [[ "${0##*/}" == npm && "${FAIL_STEP:-}" == ui ]]; then exit 1; fi
 if [[ "${0##*/}" == php && "${FAIL_STEP:-}" == import && "$*" == *settings:import-env* ]]; then exit 1; fi
 if [[ "${0##*/}" == php && "${FAIL_STEP:-}" == worker-bootstrap && "$*" == *settings:assert-worker-bootstrap* ]]; then exit 1; fi
 if [[ "${0##*/}" == pg_restore ]]; then printf ';     dbname: fixture\n'; fi
@@ -50,7 +50,7 @@ git init -q -b candidate "$fixture/repo"
 git -C "$fixture/repo" config user.name test
 git -C "$fixture/repo" config user.email test@example.test
 mkdir -p "$fixture/repo/ui"
-touch "$fixture/repo/artisan" "$fixture/repo/storage/.gitkeep" "$fixture/repo/ui-tests/render-smoke.mjs" "$fixture/repo/ui/.keep"
+touch "$fixture/repo/artisan" "$fixture/repo/storage/.gitkeep" "$fixture/repo/ui/.keep"
 git -C "$fixture/repo" add .
 git -C "$fixture/repo" -c core.hooksPath=/dev/null commit -qm 'test: Fixture'
 git -C "$fixture/repo" tag v-test
@@ -103,6 +103,7 @@ rm -- "$fixture/node/current"
 bash "$script" --non-interactive --config "$fixture/answers.json" --skip-os-install --apply > "$fixture/log" 2>&1
 [[ "$(readlink "$fixture/node/current")" != "$fixture/node/releases/old" ]] || fail 'release not activated'
 grep -q 'artisan health:startup --role=web' "$CALLS" || fail 'primary startup health omitted web role'
+! grep -q 'render-smoke' "$CALLS" || fail 'installer still runs the render smoke of the removed legacy UI'
 grep -q 'artisan health:startup --role=worker' "$CALLS" || fail 'primary startup health omitted worker role'
 startup_line="$(grep -n 'health:startup --role=web' "$CALLS" | head -1 | cut -d: -f1)"
 refresh_line="$(grep -n 'refresh-units.sh' "$CALLS" | grep -v ' -n -l ' | head -1 | cut -d: -f1)"
@@ -134,7 +135,7 @@ for ref in candidate v-test "$sha"; do
   bash "$script" --non-interactive --config "$fixture/answers.json" --ref "$ref" --skip-os-install --no-start --apply > "$fixture/log" 2>&1
   [[ "$(git -C "$fixture/node/current" rev-parse HEAD)" == "$sha" ]] || fail 'wrong selected commit'
 done
-! grep -q '^JAVMETA_SENTRY_DSN=' "$fixture/node/shared/.env" || fail 'disabled Sentry was enabled by an env value'
+grep -q '^JAVMETA_SENTRY_DSN=' "$fixture/node/shared/.env" || fail 'mandatory Sentry was dropped from the env'
 grep -q '^MONGO_AUTH_SOURCE="fixture"$' "$fixture/node/shared/.env" || fail 'Mongo auth source did not follow selected database'
 if bash "$script" --non-interactive --config "$fixture/answers.json" --ci-check > "$fixture/log" 2>&1; then fail 'empty explicit CI gate accepted'; fi
 grep -q 'requires CI_CHECKS' "$fixture/log" || fail 'missing CI gate diagnostic'
@@ -199,12 +200,30 @@ done
 grep -q '^TELEGRAM_BOT_TOKEN="123:hand-built"$' "$adopt/shared/.env" || fail 'Telegram setting dropped on adoption'
 grep -q '^EXTRA_UNMANAGED=kept=$' "$adopt/shared/.env" || fail 'unmanaged key changed on adoption'
 ! grep -q 'hand-built-token\|123:hand-built' "$fixture/log" || fail 'adopted secret leaked into the log'
-# An operator who disables a service explicitly keeps it disabled even when the node already has its settings.
+# Sentry is mandatory: an operator cannot disable it, even on a node that already has its settings.
 rm -rf "$adopt"; mkdir -p "$adopt/shared"
 printf 'JAVMETA_SENTRY_DSN=https://public@sentry.invalid/1\n' > "$adopt/shared/.env"; chmod 600 "$adopt/shared/.env"
 jq '.SERVICE_SENTRY_ENABLED="0"' "$fixture/adopt.json" > "$fixture/disable.json"; chmod 600 "$fixture/disable.json"
-bash "$script" --non-interactive --config "$fixture/disable.json" --target "$adopt" --skip-os-install --no-systemd --no-start --apply > "$fixture/log" 2>&1 || fail 'adoption with an explicit disable failed'
-! grep -q '^JAVMETA_SENTRY_DSN=' "$adopt/shared/.env" || fail 'explicitly disabled Sentry was re-enabled'
+if bash "$script" --non-interactive --config "$fixture/disable.json" --target "$adopt" --skip-os-install --no-systemd --no-start --apply > "$fixture/log" 2>&1; then fail 'mandatory Sentry was disabled by the operator'; fi
+grep -q 'mandatory' "$fixture/log" || fail 'missing diagnostic for a disabled mandatory service'
+grep -q '^JAVMETA_SENTRY_DSN=' "$adopt/shared/.env" || fail 'refused disable changed the env'
+# A node that only has the documented alias SENTRY_LARAVEL_DSN is adopted: the alias becomes the canonical DSN.
+alias="$fixture/alias"
+rm -rf "$alias"; mkdir -p "$alias/shared"
+printf 'SENTRY_LARAVEL_DSN=https://alias@sentry.invalid/2\n' > "$alias/shared/.env"; chmod 600 "$alias/shared/.env"
+bash "$script" --non-interactive --config "$fixture/adopt.json" --target "$alias" --skip-os-install --no-systemd --no-start --apply > "$fixture/log" 2>&1 || { cat "$fixture/log" >&2; fail 'a node with only SENTRY_LARAVEL_DSN was refused'; }
+grep -q '^JAVMETA_SENTRY_DSN=.*alias@sentry.invalid/2' "$alias/shared/.env" || fail 'the SENTRY_LARAVEL_DSN alias was not adopted as JAVMETA_SENTRY_DSN'
+# The canonical key wins over the alias.
+rm -rf "$alias"; mkdir -p "$alias/shared"
+printf 'SENTRY_LARAVEL_DSN=https://alias@sentry.invalid/2\nJAVMETA_SENTRY_DSN=https://canonical@sentry.invalid/3\n' > "$alias/shared/.env"; chmod 600 "$alias/shared/.env"
+bash "$script" --non-interactive --config "$fixture/adopt.json" --target "$alias" --skip-os-install --no-systemd --no-start --apply > "$fixture/log" 2>&1 || { cat "$fixture/log" >&2; fail 'a node with both DSN keys was refused'; }
+grep -q '^JAVMETA_SENTRY_DSN=.*canonical@sentry.invalid/3' "$alias/shared/.env" || fail 'the alias overrode the canonical JAVMETA_SENTRY_DSN'
+# A production install without any Sentry DSN stops before it changes anything and names the key.
+nosentry="$fixture/nosentry"
+jq '.JAVMETA_SENTRY_DSN=""' "$fixture/answers.json" > "$fixture/nodsn.json"; chmod 600 "$fixture/nodsn.json"
+if bash "$script" --non-interactive --config "$fixture/nodsn.json" --target "$nosentry" --skip-os-install --no-systemd --no-start --apply > "$fixture/log" 2>&1; then fail 'install without a Sentry DSN accepted'; fi
+grep -q 'JAVMETA_SENTRY_DSN' "$fixture/log" || fail 'missing diagnostic naming JAVMETA_SENTRY_DSN'
+[[ ! -e "$nosentry/current" && ! -e "$nosentry/releases" ]] || fail 'install without a Sentry DSN changed the node'
 # The operator is not the service account and the OS packages are not installed here: the sudoers still gets written.
 : > "$CALLS"
 jq '.SERVICE_USER="svc-other"' "$fixture/answers.json" > "$fixture/other.json"; chmod 600 "$fixture/other.json"

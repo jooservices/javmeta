@@ -70,56 +70,11 @@ final class DownloadService
         return $items;
     }
 
-    public function pause(string $hash): void
-    {
-        $this->assertOurs($hash);
-        $this->client->pause($hash);
-    }
-
-    public function resume(string $hash): void
-    {
-        $this->assertOurs($hash);
-        $this->client->resume($hash);
-    }
-
-    public function remove(string $hash, bool $withFiles): void
-    {
-        $this->assertOurs($hash);
-        $this->client->delete($hash, $withFiles);
-        app(MovieRepository::class)->tableQuery('download_items')->where('hash', strtolower($hash))->delete();
-    }
-
-    /** The files of a completed download as absolute paths (the file server turns them into links). @return list<string> */
-    public function filePaths(string $hash): array
-    {
-        $this->assertOurs($hash);
-        $savePath = '';
-        foreach ($this->client->list(['hashes' => $hash]) as $t) {
-            $savePath = rtrim((string) ($t['save_path'] ?? ''), '/\\');
-        }
-
-        return array_values(array_map(static fn(array $f): string => $savePath . '/' . ltrim((string) ($f['name'] ?? ''), '/'), array_filter($this->client->files($hash), static fn(array $f): bool => (float) ($f['progress'] ?? 0) >= 1.0)));
-    }
-
     private function assertEnabled(): void
     {
         if (! $this->enabled()) {
             throw new RuntimeException('Downloads are switched off in Settings.');
         }
-    }
-
-    /** Only torrents of the JavMeta category may be managed. */
-    private function assertOurs(string $hash): void
-    {
-        $this->assertEnabled();
-        $hash = strtolower($hash);
-        foreach ($this->client->list() as $t) {
-            if (strtolower((string) ($t['hash'] ?? '')) === $hash) {
-                return;
-            }
-        }
-
-        throw new RuntimeException('Unknown download.');
     }
 
     private function state(string $raw): string

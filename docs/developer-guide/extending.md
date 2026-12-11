@@ -32,12 +32,12 @@ Read the current neighboring implementation and write tests for the intended beh
 
 ## Add a UI view
 
-- [ ] Add a plain ES module under `public/ui/js/views` exporting `render({params, query})`, returning `html` and an optional `mount` cleanup function. Use existing components and escaped text.
-- [ ] Register its hash route and exact Vietnamese navigation label in `public/ui/js/app.js`. Preserve useful browser Back/Forward and URL state.
-- [ ] Read through `api()` / `admin()`; owner changes use `send()` with CSRF. Never embed API keys. Add an owner-protected bridge/backend route only when necessary.
+- [ ] Add a React page or component under `ui/src/` and reuse the API client, shared components, and existing route conventions. Escape user-controlled text and keep API calls on the versioned API.
+- [ ] Register its hash route and exact Vietnamese navigation label in `ui/src/` React routes. Preserve useful browser Back/Forward and URL state.
+- [ ] Use the versioned API client. Owner changes use the session and CSRF flow where required; never embed API keys or add a UI-only API bridge.
 - [ ] Handle loading, empty, error, expired-session and retry states. Abort stale requests and remove timers/listeners on navigation.
-- [ ] Use existing responsive CSS, filter drawer and accessible controls; verify 375 px width with QA. Extend `ui-tests/render-smoke.mjs` for every new UI behavior and unsafe-text case; backend routes require feature tests.
-- [ ] Add a short user page with the exact menu/control labels and troubleshooting; link it from both guide indexes and `docs/ui/README.md`.
+- [ ] Use existing responsive components and accessible controls; verify 375 px width with QA. Extend the React UI checks for every new behavior and unsafe-text case; backend routes require feature tests.
+- [ ] Add a short user page with the exact menu/control labels and troubleshooting; link it from both guide indexes and the user guide index.
 
 ## Add a source
 

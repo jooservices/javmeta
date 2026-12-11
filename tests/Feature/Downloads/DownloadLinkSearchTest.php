@@ -14,7 +14,6 @@ use App\Services\Crawler\CrawlerxClient;
 use App\Services\Crawler\CrawlerxFetchResult;
 use App\Support\Downloads\DownloadSearchPacer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Queue;
 use JOOservices\CrawlerX\Dto\Entity\MovieDto;
 use Tests\Support\FakeCrawlerxClient;
@@ -33,29 +32,6 @@ final class DownloadLinkSearchTest extends TestCase
             'javmeta_downloads.link_search_max_sources_per_run' => 2,
             'javmeta_queues.download_search_queue' => 'download_search',
         ]);
-    }
-
-    public function test_guest_can_start_on_demand_search_and_payload_exposes_downloads_summary(): void
-    {
-        Bus::fake();
-        $movie = $this->movie('GDL-001');
-        Source::factory()->create(['slug' => 'onejav', 'enabled' => true, 'base_url' => 'https://onejav.com']);
-
-        $detail = $this->getJson('/ui-api/movies/GDL-001')->assertOk();
-        $detail->assertJsonPath('data.downloads.available', false);
-        $detail->assertJsonPath('data.downloads.state', 'idle');
-        $detail->assertJsonPath('data.downloads.count', 0);
-
-        $this->postJson('/ui-api/movies/GDL-001/downloads/search')
-            ->assertStatus(202)
-            ->assertJsonPath('data.queued', true)
-            ->assertJsonPath('data.downloads.state', 'searching');
-
-        Bus::assertDispatched(SearchMovieDownloadLinksJob::class);
-        self::assertSame(
-            MovieDownloadSearch::STATE_SEARCHING,
-            MovieDownloadSearch::query()->where('movie_id', $movie->id)->value('state'),
-        );
     }
 
     public function test_job_persists_magnet_from_fake_source_without_duplicates(): void
@@ -238,27 +214,6 @@ final class DownloadLinkSearchTest extends TestCase
 
         self::assertContains('javdb', MovieDownloadSearch::query()->where('movie_id', $movie->id)->value('sources_done') ?? []);
         self::assertSame(0, $client->calls);
-    }
-
-    public function test_search_endpoint_returns_cooldown_and_disabled_statuses(): void
-    {
-        $movie = $this->movie('API-001');
-        MovieDownloadSearch::query()->create([
-            'movie_id' => $movie->id,
-            'state' => MovieDownloadSearch::STATE_NOT_FOUND,
-            'found_count' => 0,
-            'last_checked_at' => now()->subHour(),
-            'cooldown_until' => now()->addHours(3),
-        ]);
-
-        $this->postJson('/ui-api/movies/API-001/downloads/search')
-            ->assertStatus(429)
-            ->assertJsonPath('data.reason', 'cooldown');
-
-        config(['javmeta_downloads.link_search_enabled' => false]);
-        $this->postJson('/ui-api/movies/API-001/downloads/search')
-            ->assertStatus(403)
-            ->assertJsonPath('data.reason', 'disabled');
     }
 
     public function test_job_handles_missing_normalizer_and_normalization_failure(): void

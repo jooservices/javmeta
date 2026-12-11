@@ -24,8 +24,8 @@ php artisan notifications:render crawl.dispatch_delayed --sample
 ```
 
 Xem [vận hành thông báo](../03-operations/notifications.md) và
-[ma trận quyền guest](../03-operations/guest-mode.md) để biết sender và quyền
-truy cập chi tiết.
+See the [route regression guidance](../developer-guide/testing.md) for sender and
+access details.
 
 ## Khi nào dùng
 

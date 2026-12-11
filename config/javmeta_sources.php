@@ -593,7 +593,7 @@ return [
             'gap_seconds_default' => 8,
             'gap_seconds_min' => 4,
             'gap_seconds_max' => 60,
-            'movie_listing_urls' => ['https://yuira.jp/allproduct/?orderby=date'],
+            'movie_listing_urls' => ['https://yuira.jp/products/'],
         ],
     ],
 ];

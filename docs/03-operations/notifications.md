@@ -16,7 +16,7 @@ text, enabled state, severity, version, editor and timestamp before a change.
 The owner-only **Cài đặt → Thông báo** page lists channel, enabled state, last
 successful delivery and last edit. It supports editing, sample preview, Telegram
 test sends, reset to the registry default and revision restore. All routes are
-login-required and listed in the [guest route matrix](guest-mode.md).
+login-required and listed in the route regression fixture.
 
 Each template row also stores the notification policy: enabled state, tier,
 cooldown, escalation delay, periodic/daily report inclusion, and resolved
@@ -137,7 +137,7 @@ and `php artisan alerts:list --hours=24` to inspect history.
 | Crawl success rate | Overall 2xx ratio below configured minimum, with enough attempts | Below 85% in 15 minutes and at least 100 attempts |
 | Per-source success rate | Enabled source falls below the same minimum with enough attempts | Below 85% |
 | Blocked ratio | 403, 429 or Cloudflare-marked attempts exceed configured maximum | Above 10% |
-| PostgreSQL connections | Client connections exceed configured maximum | Above 45 |
+| PostgreSQL connections | Current-role client connections exceed the configured role-limit threshold | Above 60% of the current role limit; an explicitly configured `alerts.pg_connections_max` absolute override takes precedence |
 | Dispatch age | Due work exists without a recent feed-pool dispatch | Above 60 seconds |
 | Due work waiting too long | The oldest due pending item of an enabled source has waited longer than the limit | More than 1440 minutes |
 | Due backlog growing | The due backlog of an enabled source grew by more than the limit in an hour | More than 1000 items per hour |

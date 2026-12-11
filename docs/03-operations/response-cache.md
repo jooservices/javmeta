@@ -1,6 +1,6 @@
 # API response cache
 
-Read-heavy API responses and the guest UI bridge use a bounded server-side response cache. The cache covers movie and performer lists and facets, catalog responses, suggestions, status summaries, and movie detail. Owner UI requests and API-key requests are isolated by principal; API-key identity and sorted scopes are part of the fingerprint. Guest responses are cached only after the UI bridge applies its public-field redaction. Every UI API response is `private, no-store`; CDN caching of UI API routes is disabled.
+Read-heavy API responses use a bounded server-side response cache. The cache covers movie and performer lists and facets, catalog responses, suggestions, status summaries, and movie detail. Owner UI requests and API-key requests are isolated by principal; API-key identity and sorted scopes are part of the fingerprint. The retired UI bridge and its guest cache path have been removed. API responses remain `private, no-store`; CDN caching of API routes is disabled.
 
 ## Settings and limits
 
@@ -25,9 +25,9 @@ Movie and performer persistence, gallery and identity reconciliation, title-fail
 
 Redis is an optimization. A response-cache read, lock, write, or metric failure bypasses response caching and computes the endpoint response. Rate limiting fails closed with `503` and `Retry-After: 1` if its cache backend is unavailable. Oversized or uncacheable responses also return normally. API usage logging and API-key authentication continue to run on every API request. Performance facets use 64 fixed slots and skip caching when the serialized entry exceeds 128 KiB; status summaries have no second in-process cache, so the API response TTL controls their freshness.
 
-Guest and owner UI API responses stay `private, no-store` and may include an ETag for conditional requests. Do not add `public`, `s-maxage`, or other shared-cache headers to these routes.
+API responses may include an ETag for conditional requests. Do not add `public`, `s-maxage`, or other shared-cache headers to these routes.
 
-For Cloudflare, bypass every `/ui-api/*` request and purge previously cached UI API objects before enabling login. Do not enable edge caching for owner or guest UI API traffic. Disabling `api.response_cache.enabled` stops server-side cache reuse; purge any edge cache separately if an immediate purge is needed.
+Do not enable edge caching for the retired UI bridge paths. Disabling `api.response_cache.enabled` stops server-side cache reuse; purge any edge cache separately if an immediate purge is needed.
 
 There are no database migrations. Rollback is to disable `api.response_cache.enabled` (and remove the Cloudflare rule if it was separately enabled); old Redis entries expire automatically.
 

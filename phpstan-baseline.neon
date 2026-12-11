@@ -253,12 +253,6 @@ parameters:
 			path: app/Services/Dependencies/Probes/RedisProbe.php
 
 		-
-			message: '#^Method App\\Services\\Downloads\\DownloadService\:\:filePaths\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Services/Downloads/DownloadService.php
-
-		-
 			message: '#^Method App\\Services\\Downloads\\QBittorrentClient\:\:list\(\) return type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1

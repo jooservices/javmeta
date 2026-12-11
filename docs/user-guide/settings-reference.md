@@ -694,11 +694,17 @@ Cảnh báo khi tỷ lệ phản hồi 403, 429 hoặc dấu hiệu Cloudflare v
 
 Số nguyên; từ 0 đến 100. Mã mục: `alerts.blocked_ratio_max_percent`.
 
-### Số kết nối PostgreSQL tối đa
+### Ngưỡng tuyệt đối cũ cho cảnh báo kết nối PostgreSQL
 
-Cảnh báo khi số kết nối client vượt ngưỡng này.
+Không bắt buộc. Khi được đặt, số tuyệt đối này được ưu tiên hơn ngưỡng phần trăm theo giới hạn role.
 
 Số nguyên; từ 1 đến 10000. Mã mục: `alerts.pg_connections_max`.
+
+### Ngưỡng cảnh báo kết nối PostgreSQL theo phần trăm (%)
+
+Cảnh báo khi số kết nối của role PostgreSQL hiện tại vượt quá tỷ lệ này trong giới hạn kết nối của role.
+
+Số nguyên; từ 1 đến 100. Mã mục: `alerts.pg_connections_max_percent`.
 
 ### Chưa điều phối crawl quá (giây)
 
@@ -729,6 +735,30 @@ Số nguyên; từ 0 đến 10000000. Mã mục: `alerts.backlog_growth_max_per_
 Không tính tỷ lệ khi mẫu nhỏ hơn mức này.
 
 Số nguyên; từ 1 đến 100000. Mã mục: `alerts.min_attempts_in_window`.
+
+### Enable entity crawl alert rules
+
+Evaluate movie and performer success and blocked ratios independently.
+
+Boolean. Setting key: `alerts.entity_rules_enabled`.
+
+### Minimum entity success rate (%)
+
+Warn when a movie or performer success rate falls below this percentage; defaults to the global minimum success rate (85%).
+
+Integer; from 1 to 100. Setting key: `alerts.entity_success_rate_min_percent`.
+
+### Maximum entity blocked ratio (%)
+
+Warn when a movie or performer blocked ratio exceeds this percentage; defaults to the global maximum blocked ratio (10%).
+
+Integer; from 0 to 100. Setting key: `alerts.entity_blocked_ratio_max_percent`.
+
+### Minimum attempts per entity
+
+Do not evaluate an entity ratio until this many attempts fall within the alert window; the default is 50.
+
+Integer; from 1 to 100000. Setting key: `alerts.entity_min_attempts_in_window`.
 
 ### Nhắc lại sau (phút)
 
@@ -1643,12 +1673,6 @@ Không dùng cookie hoặc tài khoản để vượt bảo vệ.
 Số nguyên; từ 1 đến 120. Mã mục: `capture.http_timeout_sec`.
 
 ## Bảo mật giao diện
-
-### Giới hạn yêu cầu giao diện khách mỗi phút theo IP
-
-Số yêu cầu tối đa mỗi phút từ một địa chỉ IP đến cầu nối giao diện công khai chỉ đọc.
-
-Số nguyên; từ 1 đến 1200. Mã mục: `ui_guest.rate_limit_per_minute`.
 
 ### Yêu cầu đăng nhập chủ sở hữu
 

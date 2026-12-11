@@ -283,21 +283,7 @@ final class CrawlQueueService
 
         $reclaimed = $this->queueRepository()->forEachStaleClaimed($cutoff, $unstartedCutoff, function (CrawlQueue $row) use (&$lostRows): void {
             if ($row->started_at === null) {
-                $this->eventRepository()->record(
-                    (string) $row->source_slug,
-                    CrawlEvent::KIND_QUEUE_RECLAIMED_WITHOUT_START,
-                    ['crawl_queue_id' => (int) $row->id],
-                );
-                $this->queueRepository()->updateQueue($row, [
-                    'status' => $row->claimed_lane === 'retry' ? CrawlQueue::STATUS_RETRY_PENDING : CrawlQueue::STATUS_PENDING,
-                    'claimed_at' => null,
-                    'started_at' => null,
-                    'locked_by' => null,
-                    'next_attempt_at' => null,
-                    'error_code' => CrawlErrorCode::WorkerLost->value,
-                    'last_error' => 'Worker claim expired before the crawl row started.',
-                    'last_failed_at' => now(),
-                ]);
+                $this->releaseUnstartedClaim($row);
                 $lostRows[] = [$row->source_slug, $row->kind, 'Worker claim expired before the crawl row started.'];
                 return;
             }
@@ -318,6 +304,29 @@ final class CrawlQueueService
         return $reclaimed;
     }
 
+    /**
+     * Give a claim back to the queue when its job never started: the row goes back to pending (retry_pending for the
+     * retry lane) with the attempt count untouched, and the event says why.
+     */
+    public function releaseUnstartedClaim(CrawlQueue $row): void
+    {
+        $this->eventRepository()->record(
+            (string) $row->source_slug,
+            CrawlEvent::KIND_QUEUE_RECLAIMED_WITHOUT_START,
+            ['crawl_queue_id' => (int) $row->id],
+        );
+        $this->queueRepository()->updateQueue($row, [
+            'status' => $row->claimed_lane === 'retry' ? CrawlQueue::STATUS_RETRY_PENDING : CrawlQueue::STATUS_PENDING,
+            'claimed_at' => null,
+            'started_at' => null,
+            'locked_by' => null,
+            'next_attempt_at' => null,
+            'error_code' => CrawlErrorCode::WorkerLost->value,
+            'last_error' => 'Worker claim expired before the crawl row started.',
+            'last_failed_at' => now(),
+        ]);
+    }
+
     private function unstartedClaimTimeoutSeconds(int $configuredTimeout): int
     {
         $queueDepth = max(
@@ -328,7 +337,9 @@ final class CrawlQueueService
         );
         $workerTimeout = max(1, (int) config('javmeta_queues.worker_timeout', 180));
 
-        return max($configuredTimeout, $queueDepth * $workerTimeout);
+        // A claim whose job has not started may be waiting behind a full queue, but never longer than half again the stale-claim
+        // timeout: the stuck-queue alert fires after 30 minutes, so a lost job has to be back in the queue before that.
+        return max($configuredTimeout, min($queueDepth * $workerTimeout, intdiv($configuredTimeout * 3, 2)));
     }
     private function pacingWaitBudgetMicroseconds(): int
     {

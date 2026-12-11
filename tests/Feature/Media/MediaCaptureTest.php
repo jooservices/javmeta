@@ -19,16 +19,18 @@ final class MediaCaptureTest extends TestCase
 
     public function test_capture_is_off_by_default_and_requires_an_explicit_owner_action(): void
     {
-        $this->postJson('/ui-me/media/capture', ['url' => 'https://public.test/a.m3u8'])->assertUnauthorized();
+        $this->postJson('/api/v2/media-jobs', ['kind' => 'capture', 'source_url' => 'https://public.test/a.m3u8'])->assertUnauthorized();
         $this->actingAs(User::factory()->create(['role' => 'super_administrator']));
-        $this->postJson('/ui-me/media/capture', ['url' => 'https://public.test/a.m3u8'])->assertUnprocessable();
+        $this->getJson('/api/v2/sessions/current');
+        $csrf = ['X-CSRF-Token' => (string) $this->app['session.store']->token()];
+        $this->postJson('/api/v2/media-jobs', ['kind' => 'capture', 'source_url' => 'https://public.test/a.m3u8'], $csrf)->assertConflict()->assertJsonPath('code', 'capture_disabled');
         $this->assertDatabaseCount('media_jobs', 0);
         config(['javmeta_capture.enabled' => true]);
-        $this->postJson('/ui-me/media/capture', ['url' => 'https://public.test/a.m3u8'])->assertAccepted();
+        $this->postJson('/api/v2/media-jobs', ['kind' => 'capture', 'source_url' => 'https://public.test/a.m3u8'], $csrf)->assertCreated();
         $this->assertDatabaseHas('media_jobs', ['kind' => 'capture', 'status' => 'pending', 'library_file_id' => null]);
-        $this->postJson('/ui-me/media/capture', ['url' => 'https://user:pw@public.test/a.m3u8'])->assertUnprocessable();
-        $this->postJson('/ui-me/media/capture', ['url' => 'https://public.test/underage/a.m3u8'])->assertUnprocessable();
-        $this->postJson('/ui-me/media', ['kind' => 'capture', 'library_file_id' => 1])->assertUnprocessable();
+        $this->postJson('/api/v2/media-jobs', ['kind' => 'capture', 'source_url' => 'https://user:pw@public.test/a.m3u8'], $csrf)->assertUnprocessable();
+        $this->postJson('/api/v2/media-jobs', ['kind' => 'capture', 'source_url' => 'https://public.test/underage/a.m3u8'], $csrf)->assertUnprocessable();
+        $this->postJson('/api/v2/media-jobs', ['kind' => 'capture'], $csrf)->assertUnprocessable();
     }
 
     public function test_disable_after_enqueue_prevents_a_worker_claim(): void
@@ -57,7 +59,8 @@ final class MediaCaptureTest extends TestCase
         DB::table('movie_performers')->insert(['movie_id' => $movie->id, 'performer_id' => $performer->id, 'source_slug' => 'generated', 'crawled_at' => now()]);
         $file = DB::table('library_files')->insertGetId(['movie_id' => $movie->id, 'path' => '/generated/video.mp4', 'folder' => '/generated', 'code' => 'GEN-001', 'size' => 1, 'mtime' => 1, 'first_seen_at' => now(), 'last_seen_at' => now()]);
         $this->actingAs(User::factory()->create(['role' => 'super_administrator']));
-        $this->postJson('/ui-me/media', ['kind' => 'transcribe', 'library_file_id' => $file])->assertUnprocessable();
+        $this->getJson('/api/v2/sessions/current');
+        $this->postJson('/api/v2/media-jobs', ['kind' => 'subtitle', 'params' => ['library_file_id' => $file]], ['X-CSRF-Token' => $this->app['session.store']->token()])->assertUnprocessable();
         $this->assertDatabaseCount('media_jobs', 0);
     }
 
@@ -89,9 +92,10 @@ final class MediaCaptureTest extends TestCase
         $movie = Movie::factory()->create(['title_en' => 'Underage content']);
         $file = DB::table('library_files')->insertGetId(['movie_id' => $movie->id, 'path' => '/generated/video.mp4', 'folder' => '/generated', 'code' => 'GEN-001', 'size' => 1, 'mtime' => 1, 'first_seen_at' => now(), 'last_seen_at' => now()]);
         $this->actingAs(User::factory()->create(['role' => 'super_administrator']));
-        $this->postJson('/ui-me/media', ['kind' => 'scenes', 'library_file_id' => $file])->assertUnprocessable();
+        $this->getJson('/api/v2/sessions/current');
+        $this->postJson('/api/v2/media-jobs', ['kind' => 'thumbnail', 'params' => ['library_file_id' => $file]], ['X-CSRF-Token' => $this->app['session.store']->token()])->assertUnprocessable();
         $movie->update(['title_en' => 'Generated red frame', 'title_jp' => 'Generated']);
-        $this->postJson('/ui-me/media', ['kind' => 'scenes', 'library_file_id' => $file])->assertAccepted();
+        $this->postJson('/api/v2/media-jobs', ['kind' => 'thumbnail', 'params' => ['library_file_id' => $file]], ['X-CSRF-Token' => $this->app['session.store']->token()])->assertCreated();
         $movie->update(['title_en' => 'Underage content']);
         $this->assertNull(app(MediaQueue::class)->claim('worker'));
         $this->assertDatabaseHas('media_jobs', ['library_file_id' => $file, 'status' => 'failed']);

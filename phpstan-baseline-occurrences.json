@@ -213,14 +213,14 @@
         },
         {
             "path": "app/Services/Alerts/AlertEvaluationService.php",
-            "line": 163,
+            "line": 186,
             "identifier": "missingType.iterableValue",
             "messageHash": "941dd7241240773372d0056b07e5007aba0f81e09cbfdb31528ace23de5c6a7b",
             "sourceHash": "9989f973ffd6129e5a3cf55f1adb992528fd3d647824f41a87fd37c3d958631a"
         },
         {
             "path": "app/Services/Alerts/AlertEvaluationService.php",
-            "line": 267,
+            "line": 290,
             "identifier": "missingType.iterableValue",
             "messageHash": "25d232a39c8c61600359c6c4169f9dcd14a0a034e804647316c64ef83988a8d1",
             "sourceHash": "68eec9e379a7dd3046162c0bb8e13ab602363bcd171fa1639da2f22ee30f2c5f"
@@ -301,13 +301,6 @@
             "identifier": "missingType.iterableValue",
             "messageHash": "59b710caa0c85032ccce4c91e0918e57b72e2f6fda0cde99be67cfbe05ae8a7f",
             "sourceHash": "810b097e86191893a868d50723959233dc72907042ec4816e679ef62d3a443bd"
-        },
-        {
-            "path": "app/Services/Downloads/DownloadService.php",
-            "line": 93,
-            "identifier": "missingType.iterableValue",
-            "messageHash": "935a8ee76ac77701fc75207ec9a750c75d551ace13bf6bd246e6aaa1d6a2cc1b",
-            "sourceHash": "b0e5497384e03ca0d466ebf203991a19208726f88e84752328d650bfe154ee01"
         },
         {
             "path": "app/Services/Downloads/QBittorrentClient.php",

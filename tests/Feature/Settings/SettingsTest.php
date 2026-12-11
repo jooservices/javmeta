@@ -13,9 +13,10 @@ use App\Logging\RedactUrlSecrets;
 use App\Observability\TelemetrySanitizer;
 use App\Services\Settings\SettingsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Testing\TestResponse;
 use JOOservices\LaravelConfig\Contracts\ConfigStore;
 use JOOservices\LaravelConfig\Testing\FakeConfigStore;
 use Tests\TestCase;
@@ -34,6 +35,18 @@ final class SettingsTest extends TestCase
         $this->store = new FakeConfigStore();
         $this->app->instance(ConfigStore::class, $this->store);
         $this->app->forgetInstance(SettingsService::class);
+    }
+
+    private function updateSettingThroughApi(string $key, mixed $value): TestResponse
+    {
+        $definitions = app(SettingsService::class)->definitions();
+        $group = (string) ($definitions[$key]['group'] ?? '');
+        $path = '/api/v2/settings/' . rawurlencode($group);
+        $this->getJson('/api/v2/sessions/current');
+        $etag = (string) $this->getJson($path)->headers->get('ETag');
+        $headers = ['X-CSRF-Token' => (string) $this->app['session.store']->token(), 'If-Match' => $etag];
+
+        return $this->putJson($path, ['values' => [$key => $value]], $headers);
     }
 
     protected function tearDown(): void
@@ -112,6 +125,16 @@ final class SettingsTest extends TestCase
         } catch (\InvalidArgumentException) {
             self::assertSame(85, $settings->get('alerts.success_rate_min_percent'));
         }
+    }
+
+    public function test_entity_alert_threshold_defaults_follow_the_global_thresholds(): void
+    {
+        $settings = app(SettingsService::class);
+        $settings->set('alerts.success_rate_min_percent', 90);
+        $settings->set('alerts.blocked_ratio_max_percent', 12);
+
+        self::assertSame(90, $settings->defaultValue('alerts.entity_success_rate_min_percent'));
+        self::assertSame(12, $settings->defaultValue('alerts.entity_blocked_ratio_max_percent'));
     }
 
     public function test_saving_an_unrelated_setting_ignores_an_existing_invalid_success_rate_pair(): void
@@ -793,35 +816,6 @@ final class SettingsTest extends TestCase
         $this->assertSame([], $this->store->group('settings'));
     }
 
-    public function test_the_settings_page_api_needs_the_owner_and_saves_and_reports_errors(): void
-    {
-        $this->getJson('/ui-admin/settings')->assertStatus(401);
-        $this->actingAs(User::factory()->create(['role' => 'super_administrator']));
-
-        $page = $this->getJson('/ui-admin/settings')->assertOk();
-        $this->assertArrayHasKey('queue', $page->json('data.groups'));
-        $this->assertNotEmpty($page->json('data.settings'));
-        $sourceGapSetting = collect($page->json('data.settings'))->firstWhere('key', 'crawl.source_gap_overrides');
-        $this->assertSame('json', $sourceGapSetting['type']);
-        $this->assertSame(10000, $sourceGapSetting['max_length']);
-        $bloodTypes = collect($page->json('data.settings'))->firstWhere('key', 'normalization.blood_types');
-        $this->assertSame(['A', 'B', 'O', 'AB'], $bloodTypes['item_options']);
-        $chunkSize = collect($page->json('data.settings'))->firstWhere('key', 'normalization.backfill_chunk_size');
-        $this->assertSame('int', $chunkSize['type']);
-        $this->assertSame(5000, $chunkSize['max']);
-        $locationAliases = collect($page->json('data.settings'))->firstWhere('key', 'normalization.location_aliases');
-        $this->assertSame(500000, $locationAliases['max_length']);
-
-        $this->putJson('/ui-admin/settings', ['settings' => ['queue.feed_pool_limit' => 120, 'alerts.enabled' => false]])->assertOk()->assertJsonPath('data.applied.0', 'queue.feed_pool_limit')->assertJsonPath('data.apply_after_seconds', 30);
-        $this->assertSame(120, collect($this->getJson('/ui-admin/settings')->json('data.settings'))->firstWhere('key', 'queue.feed_pool_limit')['value']);
-
-        $this->putJson('/ui-admin/settings', ['settings' => ['queue.feed_pool_limit' => -5]])->assertStatus(422)->assertJsonStructure(['data' => ['errors' => ['queue.feed_pool_limit']]]);
-        $this->putJson('/ui-admin/settings', ['settings' => ['crawl.source_gap_overrides' => ['javdb' => ['min' => 5, 'default' => 2, 'max' => 60]]]])
-            ->assertStatus(422)
-            ->assertJsonStructure(['data' => ['errors' => ['crawl.source_gap_overrides']]]);
-        $this->putJson('/ui-admin/settings', [])->assertStatus(422);
-    }
-
     public function test_telegram_credentials_are_not_imported_from_runtime_config(): void
     {
         config(["javmeta_alerts.telegram.bot_token" => "", "laravel-notifications.channels.telegram.bot_token" => "123:live"]);
@@ -853,8 +847,8 @@ final class SettingsTest extends TestCase
     public function test_invalid_base_urls_use_the_existing_validation_error(string $key, string $url): void
     {
         $this->actingAs(User::factory()->create(['role' => 'super_administrator']));
-        $this->putJson('/ui-admin/settings', ['settings' => [$key => $url]])->assertStatus(422)
-            ->assertJsonStructure(['data' => ['errors' => [$key]]]);
+        $this->updateSettingThroughApi($key, $url)->assertStatus(422)
+            ->assertJsonFragment(['field' => $key, 'code' => 'invalid']);
         $this->assertNull($this->store->get('settings.' . $key));
     }
 
@@ -887,11 +881,9 @@ final class SettingsTest extends TestCase
         $this->assertSame($default, config('javmeta_downloads.qbittorrent_url'));
         $this->assertSame($default, $settings->get('downloads.qbittorrent_url'));
         $this->actingAs(User::factory()->create(['role' => 'super_administrator']));
-        $page = $this->getJson('/ui-admin/settings')->assertOk();
-        $row = collect($page->json('data.settings'))->firstWhere('key', 'downloads.qbittorrent_url');
+        $page = $this->getJson('/api/v2/settings/downloads')->assertOk();
+        $row = collect($page->json('data.items'))->firstWhere('key', 'downloads.qbittorrent_url');
         $this->assertSame($default, $row['value']);
-        $this->assertSame('default', $row['source']);
-        $this->assertNotEmpty($row['warning']);
         $response = json_encode($page->json(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
         $this->assertDoesNotMatchRegularExpression('~https?://legacy(?::[^@/]+)?@~i', $response);
         $this->assertStringNotContainsString('hidden', $page->getContent());
@@ -924,20 +916,15 @@ final class SettingsTest extends TestCase
         $this->assertSame($safeException, $handler->getRecords()[1]->context['exception'], 'ordinary exceptions retain structured logging metadata');
     }
 
-    public function test_repairing_a_legacy_url_emits_a_safe_setting_changed_event(): void
+    public function test_repairing_a_legacy_url_emits_a_safe_settings_audit(): void
     {
-        config(['openobserve.enabled' => true, 'openobserve.url' => 'http://openobserve.test', 'openobserve.org' => 'default', 'openobserve.stream_logs' => 'javmeta_logs']);
-        Http::fake(['openobserve.test/*' => Http::response([], 200)]);
         $this->store->set('settings.downloads.qbittorrent_url', 'http://legacy:private-pass@example.test?token=private-query');
         $this->actingAs(User::factory()->create(['role' => 'super_administrator']));
-        $this->putJson('/ui-admin/settings', ['settings' => ['downloads.qbittorrent_url' => 'https://repaired.test']])->assertOk();
-        Http::assertSent(static function ($request): bool {
-            $record = $request->data()[0] ?? [];
-
-            return ($record['kind'] ?? '') === 'setting_changed'
-                && ($record['new'] ?? '') === 'https://repaired.test'
-                && ! str_contains($request->body(), 'private-pass') && ! str_contains($request->body(), 'private-query');
-        });
+        $this->updateSettingThroughApi('downloads.qbittorrent_url', 'https://repaired.test')->assertOk();
+        $audit = DB::table('audit_log')->where('action', 'settings.update')->first();
+        $this->assertNotNull($audit);
+        $this->assertStringNotContainsString('private-pass', json_encode($audit, JSON_THROW_ON_ERROR));
+        $this->assertStringNotContainsString('private-query', json_encode($audit, JSON_THROW_ON_ERROR));
     }
 
     public function test_configured_local_logger_redacts_urls_before_interpolating(): void

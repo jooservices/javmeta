@@ -57,6 +57,10 @@ final class AlertEvaluationServiceTest extends TestCase
             'javmeta_alerts.success_rate_critical_percent' => 70,
             'javmeta_alerts.blocked_ratio_max_percent' => 10,
             'javmeta_alerts.min_attempts_in_window' => 100,
+            'javmeta_alerts.entity_rules_enabled' => true,
+            'javmeta_alerts.entity_success_rate_min_percent' => 85,
+            'javmeta_alerts.entity_blocked_ratio_max_percent' => 10,
+            'javmeta_alerts.entity_min_attempts_in_window' => 50,
             'javmeta_alerts.pg_connections_max' => 45,
             'javmeta_alerts.dispatch_age_max_seconds' => 60,
             'javmeta_alerts.backlog_age_max_minutes' => 1440,
@@ -152,6 +156,134 @@ final class AlertEvaluationServiceTest extends TestCase
         self::assertDatabaseCount('alert_events', 0);
     }
 
+    public function test_entity_warning_names_the_entity_and_sends_a_matching_recovery(): void
+    {
+        $this->useSnapshot($this->snapshot(2000, 1800, ['attempts_by_entity' => [
+            'movies' => ['attempts' => 1000, 'successes' => 905, 'blocked' => 0],
+            'performers' => ['attempts' => 1000, 'successes' => 844, 'blocked' => 0],
+        ]]));
+
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        self::assertCount(1, $this->sent);
+        self::assertStringContainsString('WARNING', $this->sent[0][0]);
+        self::assertStringContainsString('Performer', $this->sent[0][0]);
+        self::assertStringContainsString('84.4%', $this->sent[0][1]);
+        self::assertSame('crawl.success_rate_low.performers', $this->sent[0][2]['template_key']);
+        self::assertSame('warning', AlertEvent::query()->where('rule', 'success_rate:performers')->value('severity'));
+        self::assertDatabaseMissing('alert_events', ['rule' => 'success_rate:movies']);
+
+        $this->travel(30)->minutes();
+        $this->useSnapshot($this->snapshot(2000, 1800, ['attempts_by_entity' => [
+            'movies' => ['attempts' => 1000, 'successes' => 905, 'blocked' => 0],
+            'performers' => ['attempts' => 1000, 'successes' => 900, 'blocked' => 0],
+        ]]));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        self::assertCount(2, $this->sent);
+        self::assertStringContainsString('RESOLVED', $this->sent[1][0]);
+        self::assertStringContainsString('Back to normal.', $this->sent[1][1]);
+        self::assertSame('resolved', $this->sent[1][2]['alert_state']);
+    }
+
+    public function test_entity_warning_is_immediate_and_escalates_after_policy_cooldown(): void
+    {
+        $this->useSnapshot($this->snapshot(2000, 1800, ['attempts_by_entity' => [
+            'performers' => ['attempts' => 1000, 'successes' => 844, 'blocked' => 0],
+        ]]));
+
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+        self::assertCount(1, $this->sent);
+        self::assertStringContainsString('WARNING', $this->sent[0][0]);
+
+        $this->travel(120)->minutes();
+        $this->useSnapshot($this->snapshot(2000, 1800, ['attempts_by_entity' => [
+            'performers' => ['attempts' => 1000, 'successes' => 844, 'blocked' => 0],
+        ]]));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        self::assertCount(2, $this->sent);
+        self::assertStringContainsString('CRITICAL', $this->sent[1][0]);
+        self::assertNotNull(DB::table('notification_policy_events')->where('notification_key', 'crawl.success_rate_low.performers')->value('critical_sent_at'));
+    }
+
+    public function test_entity_warning_retries_only_channels_that_have_not_received_it(): void
+    {
+        $attempts = ['telegram' => 0, 'webhook' => 0];
+        $telegram = new class ($attempts) implements AlertChannel {
+            /** @param array<string, int> $attempts */
+            public function __construct(private array &$attempts) {}
+
+            public function send(string $subject, string $body, array $context = []): bool
+            {
+                $this->attempts['telegram']++;
+
+                return true;
+            }
+        };
+        $webhook = new class ($attempts) implements AlertChannel {
+            /** @param array<string, int> $attempts */
+            public function __construct(private array &$attempts) {}
+
+            public function send(string $subject, string $body, array $context = []): bool
+            {
+                $this->attempts['webhook']++;
+
+                return $this->attempts['webhook'] > 1;
+            }
+        };
+        $this->bindChannels(['telegram' => $telegram, 'webhook' => $webhook]);
+        config(['javmeta_alerts.channels' => ['telegram', 'webhook'], 'javmeta_alerts.cooldown_minutes' => 1]);
+        $policyService = app(NotificationPolicyService::class);
+        $policy = $policyService->get('crawl.success_rate_low.performers');
+        self::assertNotNull($policy);
+        $policyService->save('crawl.success_rate_low.performers', [...$policy, 'cooldown_minutes' => 1, 'escalation_minutes' => 0], null);
+
+        $snapshot = $this->snapshot(2000, 1800, ['attempts_by_entity' => [
+            'performers' => ['attempts' => 1000, 'successes' => 844, 'blocked' => 0],
+        ]]);
+        $this->useSnapshot($snapshot);
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+        self::assertSame(['telegram' => 1, 'webhook' => 1], $attempts);
+
+        $this->travel(1)->minute();
+        $this->useSnapshot($snapshot);
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        self::assertSame(['telegram' => 1, 'webhook' => 2], $attempts);
+    }
+
+    public function test_entity_info_policy_still_suppresses_the_live_notification(): void
+    {
+        $key = 'crawl.success_rate_low.performers';
+        $policy = app(NotificationPolicyService::class)->get($key);
+        self::assertNotNull($policy);
+        app(NotificationPolicyService::class)->save($key, [...$policy, 'tier' => 'info'], null);
+        $this->useSnapshot($this->snapshot(2000, 1800, ['attempts_by_entity' => [
+            'performers' => ['attempts' => 1000, 'successes' => 844, 'blocked' => 0],
+        ]]));
+
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        self::assertSame([], $this->sent);
+        self::assertDatabaseHas('notification_policy_metric_counters', [
+            'metric' => 'javmeta_notifications_suppressed_total',
+            'reason' => 'digest_only',
+        ]);
+    }
+
+    public function test_entity_rule_does_not_open_an_event_below_its_sample_minimum(): void
+    {
+        $this->useSnapshot($this->snapshot(2000, 1800, ['attempts_by_entity' => [
+            'performers' => ['attempts' => 49, 'successes' => 0, 'blocked' => 49],
+        ]]));
+
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        self::assertDatabaseMissing('alert_events', ['rule' => 'success_rate:performers']);
+        self::assertDatabaseMissing('alert_events', ['rule' => 'blocked_ratio:performers']);
+    }
+
     public function test_critical_cooldown_stops_retries_and_recovery_targets_delivered_channels(): void
     {
         $this->setSuccessRateTier('critical');
@@ -224,6 +356,29 @@ final class AlertEvaluationServiceTest extends TestCase
 
         self::assertCount(0, $this->sent);
         self::assertNull(AlertEvent::query()->where('rule', 'success_rate')->firstOrFail()->getAttribute('resolved_at'));
+    }
+
+    public function test_an_open_rate_alert_without_a_sample_for_a_day_is_closed_without_a_message(): void
+    {
+        $this->useSnapshot($this->snapshot(100, 80));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+        $sentBefore = count($this->sent);
+
+        // Less than a day later and still too few attempts: the event stays open.
+        $this->travel(23)->hours();
+        $this->useSnapshot($this->snapshot(99, 99));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+        self::assertNull(AlertEvent::query()->where('rule', 'success_rate')->firstOrFail()->getAttribute('resolved_at'));
+
+        // After a day without a sample nobody can act on it any more: it closes quietly.
+        $this->travel(2)->hours();
+        $this->useSnapshot($this->snapshot(99, 99));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        $event = AlertEvent::query()->where('rule', 'success_rate')->firstOrFail();
+        self::assertNotNull($event->getAttribute('resolved_at'));
+        self::assertNotNull($event->getAttribute('recovery_completed_at'));
+        self::assertCount($sentBefore, $this->sent);
     }
 
     public function test_a_missing_growth_sample_does_not_resolve_an_open_growth_alert_but_a_measured_zero_does(): void
@@ -471,6 +626,7 @@ final class AlertEvaluationServiceTest extends TestCase
     {
         return [...[
             'attempts_by_source' => ['javdb' => ['attempts' => $attempts, 'successes' => $successes, 'blocked' => 0]],
+            'attempts_by_entity' => [],
             'enabled_sources' => ['javdb'],
             'due_by_source' => ['javdb' => 20],
             'oldest_due_age_by_source' => ['javdb' => 60],

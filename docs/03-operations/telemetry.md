@@ -101,6 +101,9 @@ environment.
 | `javmeta_postgres_connections_used` | - | Active PostgreSQL sessions across the instance. |
 | `javmeta_postgres_connections_max` | - | Configured PostgreSQL max_connections. |
 | `javmeta_postgres_connection_utilization` | - | Active sessions divided by max_connections; alert threshold is 85% sustained for five minutes. |
+| `javmeta_postgres_role_connections_used` | - | Current-role PostgreSQL client sessions from `GET /metrics`. |
+| `javmeta_postgres_role_connections_max` | - | Current role's connection limit from `GET /metrics`; falls back to max_connections when rolconnlimit is -1. |
+| `javmeta_postgres_role_connection_utilization` | - | Current-role sessions divided by its effective connection limit from `GET /metrics`; the application alert threshold defaults to 60%. |
 | `javmeta_postgres_connection_demand` | — | Configured maximum PostgreSQL slots for all Horizon worker profiles across the primary and worker nodes. It is a capacity estimate, not a live session count. |
 | `javmeta_postgres_connection_role_limit` | — | Configured PostgreSQL application-role connection limit. |
 | `javmeta_postgres_connection_budget_limit` | — | Maximum worker demand after subtracting the configured non-worker reserve from the role limit. |

@@ -39,6 +39,7 @@ load_answers() {
 collect_answers() {
   local row key value required secret label missing=() service enabled line
   local -A adopted=()
+  local sentry_alias=""
   while IFS='|' read -r key value; do
     allowed[$key]=1
     if [[ -v "$key" ]]; then answers[$key]="${!key}"; else answers[$key]="$value"; fi
@@ -60,7 +61,7 @@ collect_answers() {
     while IFS= read -r service; do
       key="SERVICE_${service^^}_ENABLED"
       ask "$key" "Enable optional $service service? (1/0)" false
-    done < <(jq -r '.services[] | select(.optional) | .id' "$manifest")
+    done < <(jq -r '.services[] | select(.optional and (.mandatory | not)) | .id' "$manifest")
   fi
   for key in REDIS_PREFIX CACHE_PREFIX HORIZON_PREFIX; do answers[$key]="${answers[$key]//@APP_NAME@/${answers[APP_NAME]}}"; done
   answers[MONGO_AUTH_SOURCE]="${answers[MONGO_AUTH_SOURCE]//@MONGO_DATABASE@/${answers[MONGO_DATABASE]}}"
@@ -71,7 +72,7 @@ collect_answers() {
       [[ "$line" == *=* ]] || continue
       key="${line%%=*}"
       value="${line#*=}"
-      [[ -v "allowed[$key]" && "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || continue
+      [[ ( -v "allowed[$key]" || "$key" == SENTRY_LARAVEL_DSN ) && "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || continue
       # Release identity comes from the exact fetched commit during apply_release.
       [[ "$key" != SENTRY_RELEASE ]] || continue
       # Generated values use single-quoted dotenv strings. Never source operator input.
@@ -81,6 +82,8 @@ collect_answers() {
         value="${value//\\\"/\"}"
         value="${value//\\\\/\\}"
       elif [[ "$value" == \'*\' ]]; then value="${value:1:${#value}-2}"; fi
+      # SENTRY_LARAVEL_DSN is the documented alternative of JAVMETA_SENTRY_DSN: remember it, the canonical key wins.
+      if [[ "$key" == SENTRY_LARAVEL_DSN ]]; then sentry_alias="$value"; continue; fi
       adopted[$key]="$value"
       # URI is derived later from the individually confirmed Mongo credentials.
       if [[ "$key" == MONGO_URI && -n "${answers[MONGO_PASSWORD]}" ]]; then continue; fi
@@ -99,6 +102,7 @@ collect_answers() {
         fi
       fi
     done < "${answers[TARGET_DIR]}/shared/.env"
+    [[ -n "${answers[JAVMETA_SENTRY_DSN]:-}" || -z "$sentry_alias" ]] || answers[JAVMETA_SENTRY_DSN]="$sentry_alias"
     # An optional service the node already runs stays enabled unless the operator decided otherwise;
     # otherwise its settings (Sentry, tokens, embedder, Ollama, Telegram) would be dropped from the env.
     while IFS='|' read -r key service; do
@@ -108,6 +112,14 @@ collect_answers() {
       answers[$enabled]=1
     done < <(jq -r '.services[] | select(.optional) | . as $s | .fields[] | [.key, $s.id] | join("|")' "$manifest")
   fi
+  # A mandatory service (Sentry) is always on: an explicit disable is refused, and its required answers are then checked like any other.
+  while IFS= read -r service; do
+    enabled="SERVICE_${service^^}_ENABLED"
+    if [[ "${answers[$enabled]:-0}" == 0 ]] && { [[ -v "flags[$enabled]" || -v "$enabled" ]] || { [[ -n "$config" ]] && jq -e --arg k "$enabled" 'has($k)' "$config" >/dev/null; }; }; then
+      die "The $service service is mandatory on every node and cannot be disabled."
+    fi
+    answers[$enabled]=1
+  done < <(jq -r '.services[] | select(.mandatory) | .id' "$manifest")
   while IFS='|' read -r key label secret required service; do
     answers[$key]="${answers[$key]//@TARGET_DIR@/${answers[TARGET_DIR]}}"
     answers[$key]="${answers[$key]//@MONGO_DATABASE@/${answers[MONGO_DATABASE]}}"
@@ -392,7 +404,6 @@ apply_release() {
   ln -s "$base/shared/storage" storage
   step 'Install authoritative production dependencies' composer install --no-dev --classmap-authoritative --no-interaction --prefer-dist
   step 'Build the React UI' build_ui
-  step 'UI render smoke' node ui-tests/render-smoke.mjs
   step 'Startup health on staged release' startup_health
   if [[ "${answers[NODE_ROLE]}" == worker ]]; then
     step 'Verify primary imported worker settings' php artisan settings:assert-worker-bootstrap

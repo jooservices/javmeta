@@ -117,7 +117,7 @@ final class OpsDashboardTest extends TestCase
         $this->assertGuest();
 
         $this->post('/login', ['email' => 'owner@example.test', 'password' => 'correct-horse-battery'])
-            ->assertRedirect(route('ui.index'));
+            ->assertRedirect(url('/'));
         $this->assertAuthenticated();
     }
 

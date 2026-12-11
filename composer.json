@@ -13,8 +13,8 @@
     "require": {
         "php": "^8.5",
         "ext-redis": "^6.3",
-        "jooservices/client": "^4.4.1",
-        "jooservices/crawlerx": "^1.5.0",
+        "jooservices/client": "^4.6.0",
+        "jooservices/crawlerx": "^1.10.1",
         "jooservices/dto": "^3.0",
         "jooservices/exceptions": "^4.0",
         "jooservices/laravel-config": "^4.0",
@@ -26,7 +26,8 @@
         "laravel/horizon": "^5.50",
         "laravel/tinker": "^3",
         "mongodb/mongodb": "^2.0",
-        "sentry/sentry-laravel": "^4.29"
+        "sentry/sentry-laravel": "^4.29",
+        "ext-mbstring": "*"
     },
     "require-dev": {
         "captainhook/captainhook": "^5.23",

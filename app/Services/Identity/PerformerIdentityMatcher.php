@@ -38,7 +38,7 @@ final class PerformerIdentityMatcher
             }
         }
 
-        $merge = $strongCount === 1 && $first !== null;
+        $merge = $strongCount === 1;
         $reviews = $this->reviews($incoming, $read, $strongCount > 1);
         if ($merge) {
             return [

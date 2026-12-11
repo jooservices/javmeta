@@ -6,6 +6,7 @@ namespace Tests\Unit\Services\Crawl;
 
 use App\Enums\CrawlErrorCode;
 use App\Jobs\FetchDetailJob;
+use App\Models\CrawlEvent;
 use App\Models\CrawlQueue;
 use App\Models\Source;
 use App\Services\Crawl\CrawlQueueService;
@@ -294,16 +295,12 @@ final class CrawlQueueServiceTest extends TestCase
         $this->assertNotNull($row->last_failed_at);
     }
 
-    public function test_unstarted_claims_wait_for_the_queue_backlog_window_before_reclaiming(): void
+    public function test_unstarted_claims_wait_a_bounded_window_before_reclaiming(): void
     {
+        // The window of a claim whose job has not started is the stale-claim timeout plus half of it, never the five hours of a full queue:
+        // the stuck-queue alert fires after 30 minutes, so a lost job must be back in the queue before that.
         $claimTimeout = 900;
-        $queueDepth = max(
-            (int) config('javmeta_queues.depth_limit', 100),
-            (int) config('javmeta_queues.browser_depth_limit', 100),
-            (int) config('javmeta_queues.retry.depth_limit', 10),
-        );
-        $workerTimeout = (int) config('javmeta_queues.worker_timeout', 180);
-        $queueBacklogWindow = $queueDepth * $workerTimeout;
+        $window = 1350;
         $waiting = CrawlQueue::factory()->create([
             'status' => CrawlQueue::STATUS_CLAIMED,
             'claimed_at' => now()->subSeconds($claimTimeout + 1),
@@ -311,7 +308,7 @@ final class CrawlQueueServiceTest extends TestCase
         ]);
         $expired = CrawlQueue::factory()->create([
             'status' => CrawlQueue::STATUS_CLAIMED,
-            'claimed_at' => now()->subSeconds($queueBacklogWindow + 1),
+            'claimed_at' => now()->subSeconds($window + 1),
             'started_at' => null,
         ]);
 
@@ -345,6 +342,49 @@ final class CrawlQueueServiceTest extends TestCase
         } finally {
             Carbon::setTestNow();
         }
+    }
+
+    public function test_a_job_that_fails_before_it_started_releases_its_claim_at_once(): void
+    {
+        // A Redis job can fail before it marks the row started (for example the database restarts while it reads the row).
+        // The claim must go back to the queue now, not after the backlog window of the unstarted claims (about five hours).
+        $row = CrawlQueue::factory()->create([
+            'status' => CrawlQueue::STATUS_CLAIMED,
+            'attempts' => 0,
+            'max_attempts' => 3,
+            'claimed_at' => now()->subMinute(),
+            'started_at' => null,
+            'locked_by' => 'token-1',
+        ]);
+
+        (new FetchDetailJob($row->id, null, 'token-1'))->failed(new RuntimeException('SQLSTATE[08006] connection lost'));
+
+        $row->refresh();
+        $this->assertSame(CrawlQueue::STATUS_PENDING, $row->status);
+        $this->assertNull($row->claimed_at);
+        $this->assertNull($row->locked_by);
+        $this->assertNull($row->started_at);
+        $this->assertSame(0, $row->attempts);
+        $this->assertSame(CrawlErrorCode::WorkerLost->value, $row->error_code);
+        $this->assertDatabaseHas('crawl_events', [
+            'source_slug' => $row->source_slug,
+            'kind' => CrawlEvent::KIND_QUEUE_RECLAIMED_WITHOUT_START,
+        ]);
+    }
+
+    public function test_a_failed_job_does_not_release_a_claim_that_belongs_to_another_token(): void
+    {
+        $row = CrawlQueue::factory()->create([
+            'status' => CrawlQueue::STATUS_CLAIMED,
+            'claimed_at' => now()->subMinute(),
+            'started_at' => null,
+            'locked_by' => 'token-new',
+        ]);
+
+        (new FetchDetailJob($row->id, null, 'token-old'))->failed(new RuntimeException('old job'));
+
+        $this->assertSame(CrawlQueue::STATUS_CLAIMED, $row->refresh()->status);
+        $this->assertSame('token-new', $row->locked_by);
     }
 
     public function test_a_worker_timeout_on_a_browser_row_records_a_client_abort_attempt(): void

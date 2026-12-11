@@ -93,10 +93,6 @@ return [
             'label' => 'Interface language',
             'description' => 'Vietnamese or English for the owner interface; guest browsers still choose their own language locally.',
         ],
-        'ui_guest__rate_limit_per_minute' => [
-            'label' => 'Guest UI requests per minute per IP',
-            'description' => 'Maximum requests per minute from one IP address to the public read-only UI bridge.',
-        ],
         'ui_security__login_required' => [
             'label' => 'Require owner login',
             'description' => 'Protects the UI and admin settings with an owner login session.',
@@ -623,9 +619,29 @@ return [
             'label' => 'Maximum blocked rate (%)',
             'description' => 'Alerts when the rate of 403, 429 or Cloudflare responses exceeds this threshold.',
         ],
+        'alerts__entity_rules_enabled' => [
+            'label' => 'Enable entity crawl alert rules',
+            'description' => 'Evaluate movie and performer success and blocked ratios independently.',
+        ],
+        'alerts__entity_success_rate_min_percent' => [
+            'label' => 'Minimum entity success rate (%)',
+            'description' => 'Warn when a movie or performer success rate falls below this percentage; defaults to the global minimum success rate.',
+        ],
+        'alerts__entity_blocked_ratio_max_percent' => [
+            'label' => 'Maximum entity blocked ratio (%)',
+            'description' => 'Warn when a movie or performer blocked ratio exceeds this percentage; defaults to the global maximum blocked ratio.',
+        ],
+        'alerts__entity_min_attempts_in_window' => [
+            'label' => 'Minimum attempts per entity',
+            'description' => 'Do not evaluate an entity ratio until this many attempts fall within the alert window.',
+        ],
         'alerts__pg_connections_max' => [
-            'label' => 'Maximum PostgreSQL connections',
-            'description' => 'Alerts when the number of client connections exceeds this threshold.',
+            'label' => 'Legacy absolute PostgreSQL connection alert override',
+            'description' => 'Optional compatibility override: when set, this absolute count takes precedence over the role-limit percentage threshold.',
+        ],
+        'alerts__pg_connections_max_percent' => [
+            'label' => 'PostgreSQL role connection alert threshold (%)',
+            'description' => 'Alert when connections for the current PostgreSQL role exceed this percentage of its connection limit.',
         ],
         'alerts__dispatch_age_max_seconds' => [
             'label' => 'Crawl not dispatched for more than (seconds)',

@@ -296,6 +296,16 @@ return  [
               'name' => 'Tỷ lệ crawl diễn viên thấp',
               'usage' => 'Cảnh báo tỷ lệ crawl diễn viên thấp theo loại dữ liệu.',
           ],
+         'crawl__blocked_ratio_high__movies'
+          => [
+              'name' => 'Tỷ lệ yêu cầu crawl phim bị chặn cao',
+              'usage' => 'Cảnh báo khi tỷ lệ yêu cầu crawl phim bị chặn vượt ngưỡng.',
+          ],
+         'crawl__blocked_ratio_high__performers'
+          => [
+              'name' => 'Tỷ lệ yêu cầu crawl diễn viên bị chặn cao',
+              'usage' => 'Cảnh báo khi tỷ lệ yêu cầu crawl diễn viên bị chặn vượt ngưỡng.',
+          ],
          'dependency__unreachable'
           => [
               'name' => 'Dịch vụ dữ liệu không kết nối được',

@@ -36,7 +36,7 @@ flowchart LR
 
 `SettingsServiceProvider` applies the Mongo laravel-config `settings` group at boot, before queue jobs and before console commands. Definitions and Vietnamese help text are in `config/javmeta_settings.php`; unset keys use config defaults. Secret types use encrypted storage and expose only an `is_set` indicator to the UI. Tests skip automatic settings application and bind `FakeConfigStore` when needed.
 
-The owner session protects `/app`, `/ops`, `/ui-api/*`, `/ui-admin/*` and `/ui-me/*`. `UiApiController` dispatches an allowlisted GET request to `/api/v1/*` in-process; the internal attribute bypasses API key checks and usage accounting. Owner writes use CSRF via `send()` in `public/ui/js/api.js`. External readers use API keys, while `/api/v1/admin/*` uses `X-Owner-Token`, a separate credential. Never put either credential in browser modules.
+The React UI is served at `/` and uses `/api/v2`. The operations console remains at `/ops`. External readers use API keys, while `/api/v1/admin/*` uses `X-Owner-Token`, a separate credential. Never put either credential in browser modules.
 
 Telegram polling runs every minute; follow notifications are checked every five minutes, using owner follows, a lookback window, quiet hours and a daily cap. Library scans inspect mounted files, recognize movie codes and persist presence/size/hash metadata without changing files. The hourly scheduled library command applies the configured daily scan hour. Downloads are explicit owner actions, disabled by default; qBittorrent category filtering isolates managed torrents. Signed file links additionally require the file service switch, permitted roots and client networks.
 

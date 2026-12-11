@@ -98,6 +98,24 @@ final class AdministrationSettingsTest extends AdministrationTestCase
         $this->putJson('/api/v2/settings/report', ['values' => ['report.history_days' => 14]], $csrf + ['If-Match' => $etag])->assertStatus(412);
     }
 
+    public function test_the_absolute_postgres_connection_override_can_be_cleared_but_other_integers_cannot(): void
+    {
+        [, $csrf] = $this->admin();
+        $group = rawurlencode(app(SettingsTranslator::class)->group('alerts', 'Cảnh báo'));
+        $etag = (string) $this->getJson("/api/v2/settings/{$group}")->headers->get('ETag');
+
+        $set = $this->putJson("/api/v2/settings/{$group}", ['values' => ['alerts.pg_connections_max' => 150]], $csrf + ['If-Match' => $etag])->assertOk();
+        $this->assertSame(150, $this->item($set->json('data'), 'alerts.pg_connections_max')['value']);
+
+        $etag = (string) $set->headers->get('ETag');
+        $cleared = $this->putJson("/api/v2/settings/{$group}", ['values' => ['alerts.pg_connections_max' => null]], $csrf + ['If-Match' => $etag])->assertOk();
+        $this->assertNull($this->item($cleared->json('data'), 'alerts.pg_connections_max')['value']);
+
+        $etag = (string) $cleared->headers->get('ETag');
+        $this->putJson("/api/v2/settings/{$group}", ['values' => ['alerts.pg_connections_max' => 0]], $csrf + ['If-Match' => $etag])->assertStatus(422);
+        $this->putJson("/api/v2/settings/{$group}", ['values' => ['alerts.pg_connections_max_percent' => null]], $csrf + ['If-Match' => $etag])->assertStatus(422);
+    }
+
     public function test_an_unchanged_value_does_not_bump_the_revision(): void
     {
         [, $csrf] = $this->admin();
