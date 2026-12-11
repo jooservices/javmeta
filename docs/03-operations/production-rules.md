@@ -1,6 +1,6 @@
 # Production rules
 
-Owner decision 2026-12-10. These rules apply to every node that runs JavMeta (XCrawler): production, and staging where it exists.
+Owner decision 2026-12-10. These rules apply to every node that runs JavMeta (XCrawler): production, staging and UAT.
 
 ## 1. Nothing on production is switched off on its own
 
@@ -15,9 +15,16 @@ Why: on 2026-11-25 a deployment silently dropped the Sentry DSN from the product
 
 | Component | Where | What it means |
 |---|---|---|
-| Sentry is mandatory on every node | `JAVMETA_SENTRY_DSN` and `SENTRY_ENVIRONMENT` in `shared/.env` | Production reports to the Sentry project `xcrawler` with `SENTRY_ENVIRONMENT=production`. Staging reports to its own project with the suffix, `xcrawler_staging`, with `SENTRY_ENVIRONMENT=staging`. Two environments never share a project. |
+| Sentry is mandatory on every node | `JAVMETA_SENTRY_DSN` and `SENTRY_ENVIRONMENT` in `shared/.env` | One Sentry project, `xcrawler`, serves every environment (owner decision 2026-12-12). The environment tells them apart: `SENTRY_ENVIRONMENT=production` on the production nodes, `staging` on staging, `uat` on UAT. |
 
 More components are added to this table by a ticket the owner approves.
+
+### Sentry environments
+
+- All environments use the same project and the same DSN, so the value of `SENTRY_ENVIRONMENT` is the only thing that keeps staging and UAT events out of production. Every node sets it explicitly, to `production`, `staging` or `uat`.
+- The manifest default of `SENTRY_ENVIRONMENT` is `production`. A staging or UAT install that does not set the value reports as production, so it must be set for them. A test node never uses `production`.
+- Every Sentry view and every alert rule of production is filtered by `environment:production`. Staging and UAT are read with their own environment filter.
+- The gates below check that the DSN exists and that an event is delivered. None of them checks the value of `SENTRY_ENVIRONMENT`.
 
 ## 3. What enforces the rules
 

@@ -6,6 +6,10 @@ Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
 ## [Unreleased]
 
+### Changed
+
+- Documentation: one Sentry project, `xcrawler`, serves production, staging and UAT; the environment (`SENTRY_ENVIRONMENT` = `production`, `staging` or `uat`) tells them apart. This replaces the separate `xcrawler_staging` project of the rules of JOOXCR-742 (JOOXCR-749).
+
 ## [1.3.1] - 2026-12-11
 
 ### Changed
