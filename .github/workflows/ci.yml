@@ -17,10 +17,10 @@ permissions:
   contents: read
 
 jobs:
-  quality:
-    name: Lint and test
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,6 +59,32 @@ jobs:
           node tools/quality/i18n-literals.test.mjs
           node tools/quality/i18n-hardcoded-ratchet.mjs
 
+  coverage:
+    name: Test with coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build CI image
+        run: docker build --tag javmeta-ci:local --file docker/ci/Dockerfile docker/ci
+
+      - name: Cache Composer vendor
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: vendor-cache
+        with:
+          path: vendor
+          key: composer-vendor-${{ hashFiles('composer.json', 'composer.lock', 'docker/ci/Dockerfile') }}
+
+      - name: Install dependencies
+        if: steps.vendor-cache.outputs.cache-hit != 'true'
+        env:
+          JAVMETA_CI_SKIP_BUILD: '1'
+        run: docker/ci/run composer install --no-interaction --prefer-dist --no-progress
+
       - name: Test with coverage
         env:
           JAVMETA_CI_SKIP_BUILD: '1'
@@ -74,7 +100,47 @@ jobs:
           JAVMETA_CI_SKIP_BUILD: '1'
         run: docker/ci/run composer coverage:check
 
-      - name: Test stability (three runs, warn above 30%, fail above 2x baseline)
+      - name: Upload coverage report
+        if: always() && hashFiles('build/coverage.xml') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: |
+            build/coverage.xml
+            build/coverage/uncovered-files.md
+          retention-days: 14
+
+  stability:
+    name: Test stability (${{ matrix.run }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build CI image
+        run: docker build --tag javmeta-ci:local --file docker/ci/Dockerfile docker/ci
+
+      - name: Cache Composer vendor
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: vendor-cache
+        with:
+          path: vendor
+          key: composer-vendor-${{ hashFiles('composer.json', 'composer.lock', 'docker/ci/Dockerfile') }}
+
+      - name: Install dependencies
+        if: steps.vendor-cache.outputs.cache-hit != 'true'
+        env:
+          JAVMETA_CI_SKIP_BUILD: '1'
+        run: docker/ci/run composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Test stability (warn above 30%, fail above 2x baseline)
         env:
           JAVMETA_CI_SKIP_BUILD: '1'
         run: |
@@ -92,50 +158,59 @@ jobs:
           warning_seconds=546.00
           maximum_seconds=840.00
 
-          for run in 1 2 3; do
-            printf 'Composer test stability run %s/3\n' "${run}"
-            set +e
-            output="$(docker/ci/run composer test 2>&1)"
-            test_status=$?
-            set -e
-            printf '%s\n' "${output}"
-            if [[ "${test_status}" -ne 0 ]]; then
-              printf 'Composer test stability run %s failed with exit code %s.\n' \
-                "${run}" "${test_status}" >&2
-              exit "${test_status}"
-            fi
+          run="${{ matrix.run }}"
+          printf 'Composer test stability run %s/3\n' "${run}"
+          set +e
+          output="$(docker/ci/run composer test 2>&1)"
+          test_status=$?
+          set -e
+          printf '%s\n' "${output}"
+          if [[ "${test_status}" -ne 0 ]]; then
+            printf 'Composer test stability run %s failed with exit code %s.\n' \
+              "${run}" "${test_status}" >&2
+            exit "${test_status}"
+          fi
 
-            # PHPUnit 12 colours its summary in CI; strip ANSI escapes before parsing.
-            plain_output="$(printf '%s\n' "${output}" | sed -E $'s/\x1b\\[[0-9;]*[A-Za-z]//g')"
-            duration_line="$(printf '%s\n' "${plain_output}" | grep -E '^[[:space:]]*Duration: [0-9]+([.][0-9]+)?s$' | tail -n 1)"
-            if [[ -z "${duration_line}" ]]; then
-              echo "Could not read composer test duration from output." >&2
+          # PHPUnit 12 colours its summary in CI; strip ANSI escapes before parsing.
+          plain_output="$(printf '%s\n' "${output}" | sed -E $'s/\x1b\\[[0-9;]*[A-Za-z]//g')"
+          duration_line="$(printf '%s\n' "${plain_output}" | grep -E '^[[:space:]]*Duration: [0-9]+([.][0-9]+)?s$' | tail -n 1)"
+          if [[ -z "${duration_line}" ]]; then
+            echo "Could not read composer test duration from output." >&2
+            exit 1
+          fi
+
+          duration="${duration_line#*: }"
+          duration="${duration%s}"
+          if awk -v actual="${duration}" -v limit="${maximum_seconds}" 'BEGIN { exit(actual > limit ? 0 : 1) }'; then
+            printf 'Composer test run %s took %ss; exceeds hard limit %ss (baseline %ss).\n' \
+              "${run}" "${duration}" "${maximum_seconds}" "${baseline_seconds}" >&2
+            exit 1
+          fi
+
+          if awk -v actual="${duration}" -v limit="${warning_seconds}" 'BEGIN { exit(actual >= limit ? 0 : 1) }'; then
+            printf '::warning::Composer test run %s took %ss; warning threshold %ss, hard failure above %ss (baseline %ss).\n' \
+              "${run}" "${duration}" "${warning_seconds}" "${maximum_seconds}" "${baseline_seconds}"
+          fi
+
+  quality:
+    name: Lint and test
+    needs: [lint, coverage, stability]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every quality check to pass
+        env:
+          LINT_RESULT: ${{ needs.lint.result }}
+          COVERAGE_RESULT: ${{ needs.coverage.result }}
+          STABILITY_RESULT: ${{ needs.stability.result }}
+        run: |
+          for result in "$LINT_RESULT" "$COVERAGE_RESULT" "$STABILITY_RESULT"; do
+            if [[ "$result" != success ]]; then
+              printf "A quality check ended with %s.\n" "$result" >&2
               exit 1
-            fi
-
-            duration="${duration_line#*: }"
-            duration="${duration%s}"
-            if awk -v actual="${duration}" -v limit="${maximum_seconds}" 'BEGIN { exit(actual > limit ? 0 : 1) }'; then
-              printf 'Composer test run %s took %ss; exceeds hard limit %ss (baseline %ss).\n' \
-                "${run}" "${duration}" "${maximum_seconds}" "${baseline_seconds}" >&2
-              exit 1
-            fi
-
-            if awk -v actual="${duration}" -v limit="${warning_seconds}" 'BEGIN { exit(actual >= limit ? 0 : 1) }'; then
-              printf '::warning::Composer test run %s took %ss; warning threshold %ss, hard failure above %ss (baseline %ss).\n' \
-                "${run}" "${duration}" "${warning_seconds}" "${maximum_seconds}" "${baseline_seconds}"
             fi
           done
-
-      - name: Upload coverage report
-        if: always() && hashFiles('build/coverage.xml') != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage
-          path: |
-            build/coverage.xml
-            build/coverage/uncovered-files.md
-          retention-days: 14
 
   integration:
     name: Integration (Postgres, Mongo, Elasticsearch, OpenObserve)
