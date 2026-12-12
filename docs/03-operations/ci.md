@@ -7,7 +7,7 @@ image is pushed. Deploy stays manual (`deploy/*.sh`).
 
 | Workflow | Trigger | Jobs |
 |---|---|---|
-| `ci.yml` | push / PR to `develop`, manual | **Lint and test**: aggregate check for parallel lint, full-suite coverage (≥ 90%, artifact), and a three-run stability matrix · **Integration**: `docker/ci/integration` against real Postgres, Mongo, Elasticsearch and OpenObserve · **Secrets scan**: gitleaks with `.gitleaks.toml` · **Build app image**: `Dockerfile.production`, no push |
+| `ci.yml` | push / PR to `develop`, manual | **Lint and test**: aggregate check for parallel lint (including the shell gate `composer test:shell`: ShellCheck and the shell tests), full-suite coverage (≥ 90%, artifact), and a three-run stability matrix · **Integration**: `docker/ci/integration` against real Postgres, Mongo, Elasticsearch and OpenObserve · **Secrets scan**: gitleaks with `.gitleaks.toml` · **Build app image**: `Dockerfile.production`, no push |
 | `embedder-image.yml` | changes under `embedder/` | build `embedder/Dockerfile.production`, no push |
 | `workflow-audit.yml` | changes under `.github/`, weekly | actionlint (pinned image), zizmor (action uploads SARIF to code scanning) |
 | `commitlint.yml` | pull requests | Conventional Commit headers, sentence-case subject |
@@ -17,13 +17,14 @@ All actions are pinned by commit SHA.
 ## Reproduce locally (same image as CI)
 
 The gate runs inside `docker/ci/Dockerfile` (PHP 8.5, ext-mongodb, intl,
-pcntl, pdo_pgsql, pcov, Composer). The host PHP is not used, so host
+pcntl, pdo_pgsql, pcov, Composer, ShellCheck and Python 3 for the shell tests). The host PHP is not used, so host
 extension versions do not matter.
 
 ```bash
 docker/ci/run composer install --no-interaction --prefer-dist
 docker/ci/run composer validate --strict
 docker/ci/run composer lint
+docker/ci/run composer test:shell
 docker/ci/run composer test:coverage
 docker/ci/run composer coverage:check
 docker build --file Dockerfile.production .

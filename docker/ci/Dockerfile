@@ -10,6 +10,7 @@ RUN apt-get update \
         libpq-dev \
         libssl-dev \
         pkg-config \
+        python3 \
         jq \
         postgresql-client \
         redis-tools \

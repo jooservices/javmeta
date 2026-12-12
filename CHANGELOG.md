@@ -8,6 +8,7 @@ Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
 ### Changed
 
+- The CI workflow runs the shell gate `composer test:shell` (ShellCheck and the shell tests of the deploy, backup and install scripts) in the Lint job, so a ShellCheck regression turns the pull request red; it was not run by CI before. The CI image gets `python3`, which the shell test of `docker/dev/shared-run` needs (JOOXCR-752).
 - Documentation: one Sentry project, `xcrawler`, serves production, staging and UAT; the environment (`SENTRY_ENVIRONMENT` = `production`, `staging` or `uat`) tells them apart. This replaces the separate `xcrawler_staging` project of the rules of JOOXCR-742 (JOOXCR-749).
 
 ### Fixed
