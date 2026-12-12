@@ -34,10 +34,10 @@ sync_node_units() (
       destination="$unit_dir/$prefix-$unit_name"
       if [[ -e "$destination" ]]; then
         [[ ! -L "$destination" && -f "$destination" ]] || { printf 'Refusing to remove non-regular unit: %s\n' "$destination" >&2; return 1; }
-        grep -Fxq 'Description=XCrawler scheduler' "$destination" && grep -Fq 'artisan schedule:work' "$destination" || {
+        if ! grep -Fxq 'Description=XCrawler scheduler' "$destination" || ! grep -Fq 'artisan schedule:work' "$destination"; then
           printf 'Refusing to remove an unmanaged scheduler unit: %s\n' "$destination" >&2
           return 1
-        }
+        fi
         printf 'REMOVE: %s (scheduler is only installed on primary nodes)\n' "$destination"
         diff -u --label "$destination" --label /dev/null "$destination" /dev/null || true
         if [[ "$mode" == apply ]]; then
@@ -91,7 +91,8 @@ sync_node_units() (
 configure_node_role() {
   local role="$1" target="$2" unit_dir="$3" unit dropin expected staged
   shift 3
-  NODE_ROLE_CHANGED=0
+  # Exported because install-node.sh reads it after sourcing this file.
+  export NODE_ROLE_CHANGED=0
   for unit in "$@"; do
     dropin="$unit_dir/$unit.service.d/worker-role.conf"
     if [[ "$role" == worker ]]; then
