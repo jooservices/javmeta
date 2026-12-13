@@ -12,6 +12,7 @@ Two environments share the WSL workstation and the shared data services. Every n
 | Redis prefix | `javmeta_` | `javmeta_uat_` |
 | Web port and host | 18485, jav.soulevil.com | 18486, jav-uat.soulevil.com |
 | systemd units | `javmeta-horizon`, `javmeta-scheduler`, `javmeta-backup.timer` | `javmeta-uat-horizon`, `javmeta-uat-scheduler` |
+| Sentry | project `xcrawler`, `SENTRY_ENVIRONMENT=staging` | project `xcrawler`, `SENTRY_ENVIRONMENT=uat` |
 
 ## Deploy
 

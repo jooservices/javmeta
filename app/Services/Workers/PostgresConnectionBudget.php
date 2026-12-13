@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace App\Services\Workers;
 
+use App\Services\Observability\PostgresConnectionUsage;
 use InvalidArgumentException;
+use Throwable;
 
 final class PostgresConnectionBudget
 {
-    /** @return array{worker_processes: int, connections_per_worker: int, demand: int, role_limit: int, reserve: int, budget_limit: int, warning_threshold: float, warning: bool, within_budget: bool} */
+    public function __construct(private readonly PostgresConnectionUsage $connectionUsage) {}
+
+    /** @return array{worker_processes: int, connections_per_worker: int, demand: int, role_limit: int, role_limit_source: 'database'|'config', reserve: int, budget_limit: int, process_ceiling: int, warning_threshold: float, warning: bool, within_budget: bool} */
     public function summary(int $configuredWorkerProcesses): array
     {
         if ($configuredWorkerProcesses < 0) {
@@ -16,7 +20,19 @@ final class PostgresConnectionBudget
         }
 
         $budget = (array) config('javmeta_queues.postgres_connection_budget', []);
-        $roleLimit = (int) ($budget['role_limit'] ?? 120);
+        $configuredRoleLimit = (int) ($budget['role_limit'] ?? 120);
+        $roleLimit = $configuredRoleLimit;
+        $roleLimitSource = 'config';
+        try {
+            $databaseRoleLimit = $this->connectionUsage->currentRoleLimit();
+            if ($databaseRoleLimit !== null && $databaseRoleLimit > 0) {
+                $roleLimit = $databaseRoleLimit;
+                $roleLimitSource = 'database';
+            }
+        } catch (Throwable) {
+            // Keep the configured role limit when the database lookup fails.
+        }
+
         $reserve = (int) ($budget['reserve'] ?? 30);
         $warningPercent = (int) config('javmeta_alerts.postgres_connection_budget_warning_percent', 75);
         if ($roleLimit < 1 || $reserve < 0 || $reserve >= $roleLimit || $warningPercent < 1 || $warningPercent > 100) {
@@ -33,8 +49,10 @@ final class PostgresConnectionBudget
             'connections_per_worker' => $connectionsPerWorker,
             'demand' => $demand,
             'role_limit' => $roleLimit,
+            'role_limit_source' => $roleLimitSource,
             'reserve' => $reserve,
             'budget_limit' => $budgetLimit,
+            'process_ceiling' => intdiv($budgetLimit, $connectionsPerWorker),
             'warning_threshold' => $warningThreshold,
             'warning' => $demand >= $warningThreshold,
             'within_budget' => $demand <= $budgetLimit,

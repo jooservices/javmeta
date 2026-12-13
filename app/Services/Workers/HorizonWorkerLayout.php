@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\Workers;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Illuminate\Support\Str;
+use Throwable;
 
 final class HorizonWorkerLayout
 {
@@ -27,18 +29,7 @@ final class HorizonWorkerLayout
                 continue;
             }
 
-            $hosts = [];
-            foreach (array_keys($nodeOverrides) as $key) {
-                $prefix = $role . '@';
-                if (! is_string($key) || ! str_starts_with($key, $prefix)) {
-                    continue;
-                }
-
-                $host = substr($key, strlen($prefix));
-                if ($host !== '') {
-                    $hosts[Str::slug($host)] = $host;
-                }
-            }
+            $hosts = $this->nodeHostsForRole($nodeOverrides, $role);
 
             $baseProcesses = $this->workerProcessCount($this->supervisorsForNode($role, null));
             $specificProcesses = array_map(
@@ -49,6 +40,62 @@ final class HorizonWorkerLayout
         }
 
         return $fleetProcesses;
+    }
+
+    /** Count the fitted Horizon worker processes across the crawler fleet. */
+    public function fittedFleetWorkerCount(): int
+    {
+        $nodeOverrides = (array) config('javmeta_queues.worker_node_overrides', []);
+        $configuredProcesses = $this->configuredFleetWorkerCount();
+        $summary = app(PostgresConnectionBudget::class)->summary($configuredProcesses);
+        if ($summary['within_budget']) {
+            return $configuredProcesses;
+        }
+
+        $nodes = $this->nodeCountForRole('main') + $this->nodeCountForRole('worker');
+        $perNodeCeiling = intdiv($summary['process_ceiling'], $nodes);
+        $fleetProcesses = 0;
+        foreach (['main', 'worker'] as $role) {
+            $nodeCount = $this->nodeCountForRole($role);
+            if ($nodeCount === 0) {
+                continue;
+            }
+
+            $hosts = $this->nodeHostsForRole($nodeOverrides, $role);
+            $baseProcesses = $this->workerProcessCount(
+                $this->fitSupervisors($this->supervisorsForNode($role, null), $perNodeCeiling),
+            );
+            $specificProcesses = array_map(
+                fn(string $host): int => $this->workerProcessCount(
+                    $this->fitSupervisors($this->supervisorsForNode($role, $host), $perNodeCeiling),
+                ),
+                array_values($hosts),
+            );
+            $fleetProcesses += $baseProcesses * max(0, $nodeCount - count($specificProcesses)) + array_sum($specificProcesses);
+        }
+
+        return $fleetProcesses;
+    }
+
+    /** @param array<string|int, mixed> $nodeOverrides
+     *  @return array<string, string>
+     */
+    private function nodeHostsForRole(array $nodeOverrides, string $role): array
+    {
+        $hosts = [];
+        foreach (array_keys($nodeOverrides) as $key) {
+            $prefix = $role . '@';
+            if (! is_string($key) || ! str_starts_with($key, $prefix)) {
+                continue;
+            }
+
+            $host = substr($key, strlen($prefix));
+            if ($host !== '') {
+                $hosts[Str::slug($host)] = $host;
+            }
+        }
+
+        return $hosts;
     }
 
     /** @return array<string, array<string, mixed>> */
@@ -166,22 +213,72 @@ final class HorizonWorkerLayout
         return $counts;
     }
 
-    public function apply(): array
+    /** @return array{snapshot: array<string, mixed>, summary: array<string, mixed>, fitted: bool, per_node_ceiling: int} */
+    public function effectiveLayout(): array
     {
         $snapshot = $this->snapshot();
         $budget = app(PostgresConnectionBudget::class);
         $summary = $budget->summary($this->configuredFleetWorkerCount());
+        $nodes = $this->nodeCountForRole('main') + $this->nodeCountForRole('worker');
+        $perNodeCeiling = intdiv($summary['process_ceiling'], $nodes);
+        $fitted = false;
+
         if (! $summary['within_budget']) {
-            $defaults = (array) config('horizon.defaults', []);
-            $defaultFleetDemand = $this->workerProcessCount($defaults)
-                * ($this->nodeCountForRole('main') + $this->nodeCountForRole('worker'));
-            $budget->assertWithinBudget($defaultFleetDemand);
-            $snapshot = $this->snapshotForSupervisors($defaults);
-            Log::warning('Horizon worker settings exceed the PostgreSQL connection budget; keeping the code default layout.', [
-                'node' => $snapshot['node'],
-                'configured_demand' => $summary['demand'],
-                'budget_limit' => $summary['budget_limit'],
-            ]);
+            $snapshot = $this->snapshotForSupervisors($this->fitSupervisors($snapshot['supervisors'], $perNodeCeiling));
+            $fitted = true;
+        }
+
+        return [
+            'snapshot' => $snapshot,
+            'summary' => $summary,
+            'fitted' => $fitted,
+            'per_node_ceiling' => $perNodeCeiling,
+        ];
+    }
+
+    /** @param array<string, array<string, mixed>> $supervisors
+     *  @return array<string, array<string, mixed>>
+     */
+    private function fitSupervisors(array $supervisors, int $perNodeCeiling): array
+    {
+        $fittedSupervisors = app(WorkerLayoutBudgetFitter::class)->fit($supervisors, $perNodeCeiling);
+        if ($fittedSupervisors === null) {
+            throw new InvalidArgumentException(sprintf(
+                'The PostgreSQL connection budget allows %d worker processes per node, fewer than the %d Horizon supervisors this node declares.',
+                $perNodeCeiling,
+                count($supervisors),
+            ));
+        }
+
+        return $fittedSupervisors;
+    }
+
+    /** @return array<string, mixed> */
+    public function apply(): array
+    {
+        $effectiveLayout = $this->effectiveLayout();
+        $snapshot = $effectiveLayout['snapshot'];
+        if ($effectiveLayout['fitted']) {
+            $summary = $effectiveLayout['summary'];
+            $perNodeCeiling = $effectiveLayout['per_node_ceiling'];
+            $warningKey = 'javmeta:workers:budget-warning:' . $snapshot['node'] . ':' . $snapshot['hash'];
+            $shouldLog = true;
+            try {
+                $shouldLog = Cache::add($warningKey, true, 3600);
+            } catch (Throwable) {
+                // Logging must not prevent the fitted layout from being installed.
+            }
+
+            if ($shouldLog) {
+                Log::warning('Horizon worker settings exceed the PostgreSQL connection budget; fitting the layout to it.', [
+                    'node' => $snapshot['node'],
+                    'configured_demand' => $summary['demand'],
+                    'budget_limit' => $summary['budget_limit'],
+                    'process_ceiling' => $summary['process_ceiling'],
+                    'per_node_ceiling' => $perNodeCeiling,
+                    'fitted_processes' => array_sum(self::workerCounts($snapshot['supervisors'])),
+                ]);
+            }
         }
 
         $environments = array_fill_keys(['production', 'staging', 'local', 'testing'], $snapshot['supervisors']);

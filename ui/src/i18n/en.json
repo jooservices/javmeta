@@ -651,6 +651,7 @@
   "ops.notConnected": "Not connected",
   "ops.overviewFootnote": "New movies per hour and node CPU in the production statistics table are recorded as 0, so they are not drawn here; the real CPU of each node is on the Infrastructure and Nodes tabs (taken from Prometheus).",
   "ops.pg.connections": "Connections ({used} / {max})",
+  "ops.pg.roleBudget": "Current role: {used} / {limit} connections ({percent} of limit)",
   "ops.pg.dbLine": "xcrawler database: {n} connections · {size}",
   "ops.points": "pts",
   "ops.prevPeriod": "Previous period",

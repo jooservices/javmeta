@@ -46,6 +46,9 @@ return [
     'direct_workers_per_queue' => null,
     'worker_queue_overrides' => [],
     'worker_node_overrides' => [],
+    'postgres_disconnect_idle_seconds' => (int) env('JAVMETA_POSTGRES_DISCONNECT_IDLE_SECONDS', 30),
+    // role_limit is only a fallback when PostgreSQL cannot be queried; PostgresConnectionUsage::currentRoleLimit() is the source of truth.
+    // reserve keeps connections for the web, scheduler, Horizon masters, and ad hoc console commands.
     'postgres_connection_budget' => [
         'role_limit' => (int) env('JAVMETA_POSTGRES_ROLE_CONNECTION_LIMIT', 120),
         'reserve' => (int) env('JAVMETA_POSTGRES_CONNECTION_RESERVE', 30),

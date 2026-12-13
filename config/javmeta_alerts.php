@@ -17,7 +17,9 @@ return [
     'success_rate_min_percent' => 85,
     'success_rate_critical_percent' => 70,
     'blocked_ratio_max_percent' => 10,
-    'pg_connections_max' => 45,
+    'pg_connections_max' => null,
+    // Worker process ceiling (role limit minus reserve) < this threshold < role limit, so an alert means usage outside the worker budget.
+    'pg_connections_max_percent' => 90,
     'postgres_connection_budget_warning_percent' => 75,
     'dispatch_age_max_seconds' => 60,
     // An enabled source whose oldest due item has waited longer than this many minutes is late (0 turns the rule off).

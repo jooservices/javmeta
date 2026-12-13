@@ -38,7 +38,7 @@ final class PauseWorkerWhenHardDependencyUnavailableTest extends TestCase
         self::assertFalse($listener->handle(new Looping('redis', 'default')));
     }
 
-    public function test_it_returns_true_when_a_hard_dependency_recovers(): void
+    public function test_it_returns_null_when_a_hard_dependency_recovers(): void
     {
         $postgres = Mockery::mock(DependencyProbe::class);
         $postgres->shouldReceive('probe')->twice()->andReturn(false, true);
@@ -48,10 +48,10 @@ final class PauseWorkerWhenHardDependencyUnavailableTest extends TestCase
         self::assertFalse($listener->handle(new Looping('redis', 'default')));
         Carbon::setTestNow(now()->addSeconds(10));
 
-        self::assertTrue($listener->handle(new Looping('redis', 'default')));
+        self::assertNull($listener->handle(new Looping('redis', 'default')));
     }
 
-    public function test_it_returns_true_when_only_soft_dependencies_are_down(): void
+    public function test_it_returns_null_when_only_soft_dependencies_are_down(): void
     {
         $postgres = Mockery::mock(DependencyProbe::class);
         $postgres->shouldReceive('probe')->once()->andReturn(true);
@@ -63,6 +63,6 @@ final class PauseWorkerWhenHardDependencyUnavailableTest extends TestCase
         ]);
         $listener = new PauseWorkerWhenHardDependencyUnavailable($monitor);
 
-        self::assertTrue($listener->handle(new Looping('redis', 'default')));
+        self::assertNull($listener->handle(new Looping('redis', 'default')));
     }
 }

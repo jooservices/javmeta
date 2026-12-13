@@ -9,8 +9,11 @@ use App\Services\Settings\SettingsService;
 use App\Services\Workers\HorizonLayoutSnapshot;
 use App\Services\Workers\HorizonWorkerLayout;
 use App\Services\Workers\HorizonWorkerReconciler;
+use App\Services\Workers\PostgresConnectionBudget;
 use App\Services\Workers\ReconcileHorizonScale;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Log;
 use JOOservices\LaravelConfig\Contracts\ConfigStore;
@@ -34,6 +37,8 @@ final class HorizonWorkerReconcileTest extends IntegrationTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // The integration database reports its own role limit; other tests here cover reconciliation, not budget fitting.
+        Cache::put('javmeta:postgres:role-connection-limit:' . DB::connection()->getName(), 1000, 300);
         $this->travelTo(CarbonImmutable::parse('2026-11-02T12:34:00Z'));
         SettingsService::forgetDefaults();
         $this->app->forgetInstance(SettingsService::class);
@@ -96,29 +101,87 @@ final class HorizonWorkerReconcileTest extends IntegrationTestCase
         self::assertSame('current', app(HorizonWorkerReconciler::class)->reconcile()['status']);
     }
 
-    public function test_fleet_worker_scale_is_refused_when_it_exceeds_the_reserved_postgres_budget(): void
+    public function test_reconciliation_throws_when_budget_cannot_hold_one_process_per_supervisor(): void
     {
         config([
             'javmeta_queues.postgres_connection_budget.role_limit' => 80,
-            'javmeta_queues.postgres_connection_budget.reserve' => 30,
-            'javmeta_queues.postgres_connection_budget.worker_nodes' => 3,
+            'javmeta_queues.postgres_connection_budget.reserve' => 79,
+            'javmeta_queues.postgres_connection_budget.primary_nodes' => 1,
+            'javmeta_queues.postgres_connection_budget.worker_nodes' => 2,
         ]);
+        Cache::put('javmeta:postgres:role-connection-limit:' . DB::connection()->getName(), 80, 300);
         $node = 'joo-xcr-392-over-budget';
         $master = 'worker-joo-xcr-392-over-budget-master';
         $running = $this->seedSnapshot($node, $master);
-        Log::shouldReceive('warning')->twice()->withArgs(static function (string $message, array $context): bool {
-            return $message === 'Horizon worker scale refused because configured PostgreSQL demand exceeds its safe role budget.'
-                && ($context['configured_demand'] ?? null) > ($context['budget_limit'] ?? PHP_INT_MAX);
-        })->andReturnNull();
+        Log::spy();
+
+        try {
+            app(HorizonWorkerReconciler::class)->reconcile();
+            self::fail('Expected a budget too small for one process per supervisor to throw.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertSame(
+                sprintf(
+                    'The PostgreSQL connection budget allows 0 worker processes per node, fewer than the %d Horizon supervisors this node declares.',
+                    count($running['supervisors']),
+                ),
+                $exception->getMessage(),
+            );
+        }
+
+        foreach (array_keys($running['supervisors']) as $name) {
+            self::assertSame([], $this->commands->pending($master . ':' . $name), $name);
+        }
+        Log::shouldNotHaveReceived('warning');
+    }
+
+    public function test_over_budget_configuration_is_reconciled_to_the_fitted_layout(): void
+    {
+        config([
+            'javmeta_queues.workers_per_queue' => 6,
+            'javmeta_queues.direct_workers_per_queue' => null,
+            'javmeta_queues.browser_workers_per_queue' => 2,
+            'javmeta_queues.retry.workers_per_queue' => 1,
+            'javmeta_queues.worker_queue_overrides' => [],
+            'javmeta_queues.worker_node_overrides' => [],
+            'javmeta_queues.postgres_connection_budget' => [
+                'role_limit' => 200,
+                'reserve' => 80,
+                'primary_nodes' => 1,
+                'worker_nodes' => 2,
+            ],
+        ]);
+        Cache::put('javmeta:postgres:role-connection-limit:' . DB::connection()->getName(), 200, 300);
+        $node = 'joo-xcr-393-fitted-layout';
+        $master = 'worker-joo-xcr-393-fitted-layout-master';
+        $running = $this->seedSnapshot($node, $master);
 
         $result = app(HorizonWorkerReconciler::class)->reconcile();
 
-        self::assertSame('connection-budget-exceeded', $result['status']);
-        self::assertSame($running['hash'], $result['old']['hash']);
-        self::assertSame([], $this->commands->pending($master . ':crawler-listing'));
-        $this->artisan('horizon:reconcile-workers')
-            ->expectsOutputToContain('configured PostgreSQL connection budget exceeded; keeping the current layout.')
-            ->assertSuccessful();
+        self::assertSame('scaled', $result['status']);
+        $desiredCounts = HorizonWorkerLayout::workerCounts($result['new']['supervisors']);
+        self::assertSame(40, array_sum($desiredCounts));
+        $summary = app(PostgresConnectionBudget::class)->summary(app(HorizonWorkerLayout::class)->configuredFleetWorkerCount());
+        self::assertSame(171, $summary['demand']);
+        self::assertSame(120, $summary['budget_limit']);
+
+        $reconciledWorkerCount = 0;
+        foreach ($result['new']['supervisors'] as $name => $supervisor) {
+            $targetCount = (int) $supervisor['maxProcesses'];
+            $commands = $this->commands->pending($master . ':' . $name);
+            $previousCount = (int) $running['supervisors'][$name]['maxProcesses'];
+            if ($targetCount === $previousCount) {
+                self::assertSame([], $commands, $name);
+                $reconciledWorkerCount += $previousCount;
+
+                continue;
+            }
+
+            self::assertCount(1, $commands, $name);
+            self::assertSame(ReconcileHorizonScale::class, $commands[0]->command, $name);
+            self::assertSame(['scale' => $targetCount], $commands[0]->options, $name);
+            $reconciledWorkerCount += $commands[0]->options['scale'];
+        }
+        self::assertSame(40, $reconciledWorkerCount);
     }
 
     public function test_database_count_of_one_is_scaled_to_every_queue_and_never_to_zero(): void

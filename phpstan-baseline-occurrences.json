@@ -37,13 +37,6 @@
             "sourceHash": "980bb50f2c4f146f6e0a0db27d091fb5c8e47466f022c7a1ec482fd76c188d12"
         },
         {
-            "path": "app/Console/Commands/Observability/PublishMetricsCommand.php",
-            "line": 867,
-            "identifier": "missingType.iterableValue",
-            "messageHash": "e4c86a99306afc70b0315e5e7fa5d08afb106dca0904697cc69228e8b5cc9c21",
-            "sourceHash": "f5a70f697a6e35970c0e650846bf935964fc3f83d9f5cc9f11453e639c2a8347"
-        },
-        {
             "path": "app/Repositories/BusinessQueryRepository.php",
             "line": 73,
             "identifier": "argument.templateType",
@@ -672,13 +665,6 @@
             "identifier": "missingType.iterableValue",
             "messageHash": "78de432cc7b84b4acfa5974c0b16bf39bcaf1ee5b51189ea10f390fd714c32a3",
             "sourceHash": "a40714f307d561adc1ab501ffb3440526e5cfb0f7576a196704a87b7fe4aef4d"
-        },
-        {
-            "path": "app/Services/Workers/HorizonWorkerLayout.php",
-            "line": 169,
-            "identifier": "missingType.iterableValue",
-            "messageHash": "031cc282acea772565d4174744d8bf94d5e287ba606753d86b76421634417870",
-            "sourceHash": "12c921d1806a204d2d10327d3e5ae2c54755e87fa8ede026a04f73e8f9415772"
         }
     ]
 }

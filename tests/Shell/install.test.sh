@@ -231,7 +231,7 @@ bash "$script" --non-interactive --config "$fixture/other.json" --target "$fixtu
 grep -q 'install-sudoers.sh' "$CALLS" || fail 'sudoers not installed for a node whose OS install was skipped'
 sudoers_line="$(grep -n 'install-sudoers.sh' "$CALLS" | head -1 | cut -d: -f1)"
 handoff_line="$(grep -n 'sudo.* -u svc-other' "$CALLS" | head -1 | cut -d: -f1)"
-[[ -n "$handoff_line" ]] && (( sudoers_line < handoff_line )) || fail 'sudoers must be installed before the hand-off to the service account'
+if [[ -z "$handoff_line" ]] || (( sudoers_line >= handoff_line )); then fail 'sudoers must be installed before the hand-off to the service account'; fi
 : > "$CALLS"
 bash "$script" --non-interactive --config "$fixture/other.json" --target "$fixture/other-node" --skip-os-install --no-systemd --no-start --apply > "$fixture/log" 2>&1 || fail 'no-systemd apply failed'
 ! grep -q 'install-sudoers.sh' "$CALLS" || fail 'sudoers touched although systemd is not managed'
@@ -246,16 +246,16 @@ grep -q 'may not run' "$fixture/log" || fail 'missing privilege diagnostic'
 set +e
 report="$(bash "$script" --validate-only --target "$fixture/no-such-node" --service-user fixture-user --role worker 2>&1)"; parity_code=$?
 set -e
-[[ "$parity_code" == 1 ]] && grep -q '^CHECK ' <<< "$report" && grep -q 'Parity on' <<< "$report" || fail '--validate-only did not print the parity table'
+if [[ "$parity_code" != 1 ]] || ! grep -q '^CHECK ' <<< "$report" || ! grep -q 'Parity on' <<< "$report"; then fail '--validate-only did not print the parity table'; fi
 set +e
 report="$(bash "$script" --validate-only --json --target "$fixture/no-such-node" --service-user fixture-user --role worker 2>&1)"; parity_code=$?
 set -e
-[[ "$parity_code" == 1 ]] && jq -e '.rows | length > 10' <<< "$report" >/dev/null || fail '--validate-only --json is not valid json'
+if [[ "$parity_code" != 1 ]] || ! jq -e '.rows | length > 10' <<< "$report" >/dev/null; then fail '--validate-only --json is not valid json'; fi
 if bash "$script" --validate-only --role worker > "$fixture/log" 2>&1; then fail '--validate-only accepted a missing target'; fi
 [[ "$(bash "$script" --validate-only --role worker >/dev/null 2>&1; echo $?)" == 2 ]] || fail 'missing parity arguments must exit 2'
 grep -q 'needs --target and --service-user' "$fixture/log" || fail 'missing parity diagnostic'
 # The target may come from the environment while the private config names only the service user.
 printf '{"SERVICE_USER":"fixture-user"}' > "$fixture/partial.json"; chmod 600 "$fixture/partial.json"
 set +e; report="$(TARGET_DIR="$fixture/no-such-node" bash "$script" --validate-only --config "$fixture/partial.json" --role worker 2>&1)"; parity_code=$?; set -e
-[[ "$parity_code" == 1 ]] && grep -q 'dir.target' <<< "$report" || fail 'the environment target was replaced by an absent config key'
+if [[ "$parity_code" != 1 ]] || ! grep -q 'dir.target' <<< "$report"; then fail 'the environment target was replaced by an absent config key'; fi
 echo 'OK (43 install wizard scenarios)'

@@ -18,6 +18,7 @@ final class AlertRuleEvaluatorTest extends TestCase
             'javmeta_alerts.blocked_ratio_max_percent' => 10,
             'javmeta_alerts.min_attempts_in_window' => 100,
             'javmeta_alerts.pg_connections_max' => 45,
+            'javmeta_alerts.pg_connections_max_percent' => 60,
             'javmeta_alerts.dispatch_age_max_seconds' => 60,
             'javmeta_alerts.backlog_age_max_minutes' => 1440,
             'javmeta_alerts.backlog_growth_max_per_hour' => 1000,
@@ -93,6 +94,39 @@ final class AlertRuleEvaluatorTest extends TestCase
 
         self::assertArrayHasKey('postgres_connections', $rules);
         self::assertArrayHasKey('dispatch_age', $rules);
+    }
+
+    public function test_postgres_connection_alert_uses_the_role_limit_percentage_by_default(): void
+    {
+        config(['javmeta_alerts.pg_connections_max' => null]);
+        $snapshot = $this->snapshot([], postgresConnections: 121);
+        $snapshot['postgres_connection_limit'] = 200;
+
+        $rules = (new AlertRuleEvaluator())->evaluate($snapshot);
+
+        self::assertSame(120, $rules['postgres_connections']['threshold']);
+        self::assertSame(121.0, $rules['postgres_connections']['value']);
+    }
+
+    public function test_postgres_connection_alert_does_not_fire_at_the_role_limit_percentage(): void
+    {
+        config(['javmeta_alerts.pg_connections_max' => null]);
+        $snapshot = $this->snapshot([], postgresConnections: 120);
+        $snapshot['postgres_connection_limit'] = 200;
+
+        self::assertArrayNotHasKey('postgres_connections', (new AlertRuleEvaluator())->evaluate($snapshot));
+    }
+
+    public function test_a_percentage_that_rounds_down_to_zero_still_alerts_at_one_connection(): void
+    {
+        config(['javmeta_alerts.pg_connections_max' => null, 'javmeta_alerts.pg_connections_max_percent' => 1]);
+        $snapshot = $this->snapshot([], postgresConnections: 1);
+        $snapshot['postgres_connection_limit'] = 20;
+
+        $rules = (new AlertRuleEvaluator())->evaluate($snapshot);
+
+        self::assertSame(0, $rules['postgres_connections']['threshold']);
+        self::assertSame(1.0, $rules['postgres_connections']['value']);
     }
 
     public function test_a_caught_up_source_raises_no_backlog_alert(): void
@@ -273,6 +307,7 @@ final class AlertRuleEvaluatorTest extends TestCase
             'oldest_due_age_by_source' => $oldestDueAge,
             'due_growth_per_hour_by_source' => $growth,
             'postgres_connections' => $postgresConnections,
+            'postgres_connection_limit' => 200,
             'dispatch_age_seconds' => $dispatchAge,
             'has_due_work' => $hasDueWork,
         ];

@@ -21,7 +21,7 @@ retain only allowlisted operational fields.
 
 Set `JAVMETA_ROLE` to `api`, `worker`, `scheduler`, or `mcp` for each runtime and
 set `JAVMETA_NODE_NAME` to the unique node name. Sentry events include those
-values as tags. Set `SENTRY_ENVIRONMENT` to override the Laravel environment.
+values as tags. Set `SENTRY_ENVIRONMENT` to `production`, `staging` or `uat`: every environment sends to the same Sentry project, `xcrawler`, and the environment is what separates them (see `production-rules.md`).
 Production image builds and `make build` bake the Git short SHA into
 `SENTRY_RELEASE`.
 

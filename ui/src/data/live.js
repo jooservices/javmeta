@@ -184,7 +184,7 @@ export const loadViewCounts = async codes => { const need = codes.filter(c => !(
 
 // ---------- operations (Command Center)
 // A degraded answer (no Prometheus) has empty deps and probes: fill what the Command Center pages read so they show "not connected" instead of failing.
-const DEP_DEFAULTS = { postgres: { conn: 0, max: 0, connXcrawler: 0, sizeBytes: 0, series: [] }, mongo: { connections: 0, up: false }, redis: { clients: 0, memBytes: 0, opsPerSec: 0 }, elasticsearch: { color: '—', docs: 0, shards: 0 } };
+const DEP_DEFAULTS = { postgres: { conn: 0, max: 0, connXcrawler: 0, roleConn: null, roleLimit: null, rolePercent: null, sizeBytes: 0, series: [] }, mongo: { connections: 0, up: false }, redis: { clients: 0, memBytes: 0, opsPerSec: 0 }, elasticsearch: { color: '—', docs: 0, shards: 0 } };
 const PROBES = ['sentry', 'openobserve', 'prometheus', 'postgres', 'redis', 'mongo', 'elasticsearch', 'flaresolverr', 'ollama', 'playwright'];
 export const loadInfra = async () => {
   const { data, meta } = await get('/infrastructure');

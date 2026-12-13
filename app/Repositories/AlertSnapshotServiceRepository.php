@@ -121,16 +121,4 @@ final class AlertSnapshotServiceRepository extends EloquentRepository implements
     {
         return Source::query()->where('enabled', true)->orderBy('slug')->pluck('slug')->map('strval')->all();
     }
-
-    public function postgresConnections(): ?int
-    {
-        if (DB::connection()->getDriverName() !== 'pgsql') {
-            return null;
-        }
-
-        // PostgreSQL-only server metric; AlertSnapshotReaderTest exercises this path on real PostgreSQL.
-        $row = DB::selectOne("SELECT COUNT(*)::int AS used FROM pg_stat_activity WHERE backend_type = 'client backend'");
-
-        return max(0, (int) ($row->used ?? 0));
-    }
 }

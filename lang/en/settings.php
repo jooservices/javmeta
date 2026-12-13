@@ -636,8 +636,12 @@ return [
             'description' => 'Do not evaluate an entity ratio until this many attempts fall within the alert window.',
         ],
         'alerts__pg_connections_max' => [
-            'label' => 'Maximum PostgreSQL connections',
-            'description' => 'Alerts when the number of client connections exceeds this threshold.',
+            'label' => 'Legacy absolute PostgreSQL connection alert override',
+            'description' => 'Optional compatibility override: when set, this absolute count takes precedence over the role-limit percentage threshold.',
+        ],
+        'alerts__pg_connections_max_percent' => [
+            'label' => 'PostgreSQL role connection alert threshold (%)',
+            'description' => 'Alert when connections for the current PostgreSQL role exceed this percentage of its connection limit.',
         ],
         'alerts__dispatch_age_max_seconds' => [
             'label' => 'Crawl not dispatched for more than (seconds)',

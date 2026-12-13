@@ -694,11 +694,17 @@ Cảnh báo khi tỷ lệ phản hồi 403, 429 hoặc dấu hiệu Cloudflare v
 
 Số nguyên; từ 0 đến 100. Mã mục: `alerts.blocked_ratio_max_percent`.
 
-### Số kết nối PostgreSQL tối đa
+### Ngưỡng tuyệt đối cũ cho cảnh báo kết nối PostgreSQL
 
-Cảnh báo khi số kết nối client vượt ngưỡng này.
+Không bắt buộc. Khi được đặt, số tuyệt đối này được ưu tiên hơn ngưỡng phần trăm theo giới hạn role.
 
 Số nguyên; từ 1 đến 10000. Mã mục: `alerts.pg_connections_max`.
+
+### Ngưỡng cảnh báo kết nối PostgreSQL theo phần trăm (%)
+
+Cảnh báo khi số kết nối của role PostgreSQL hiện tại vượt quá tỷ lệ này trong giới hạn kết nối của role.
+
+Số nguyên; từ 1 đến 100. Mã mục: `alerts.pg_connections_max_percent`.
 
 ### Chưa điều phối crawl quá (giây)
 

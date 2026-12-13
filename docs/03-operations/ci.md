@@ -7,7 +7,7 @@ image is pushed. Deploy stays manual (`deploy/*.sh`).
 
 | Workflow | Trigger | Jobs |
 |---|---|---|
-| `ci.yml` | push / PR to `develop`, manual | **Lint and test**: composer validate, `composer lint`, `composer test:coverage`, `composer coverage:check` (≥ 90%), coverage artifact · **Integration**: `docker/ci/integration` against real Postgres, Mongo, Elasticsearch and OpenObserve · **Secrets scan**: gitleaks with `.gitleaks.toml` · **Build app image**: `Dockerfile.production`, no push |
+| `ci.yml` | push / PR to `develop`, manual | **Lint and test**: aggregate check for parallel lint (including the shell gate `composer test:shell`: ShellCheck and the shell tests), full-suite coverage (≥ 90%, artifact), and a three-run stability matrix · **Integration**: `docker/ci/integration` against real Postgres, Mongo, Elasticsearch and OpenObserve · **Secrets scan**: gitleaks with `.gitleaks.toml` · **Build app image**: `Dockerfile.production`, no push |
 | `embedder-image.yml` | changes under `embedder/` | build `embedder/Dockerfile.production`, no push |
 | `workflow-audit.yml` | changes under `.github/`, weekly | actionlint (pinned image), zizmor (action uploads SARIF to code scanning) |
 | `commitlint.yml` | pull requests | Conventional Commit headers, sentence-case subject |
@@ -17,13 +17,14 @@ All actions are pinned by commit SHA.
 ## Reproduce locally (same image as CI)
 
 The gate runs inside `docker/ci/Dockerfile` (PHP 8.5, ext-mongodb, intl,
-pcntl, pdo_pgsql, pcov, Composer). The host PHP is not used, so host
+pcntl, pdo_pgsql, pcov, Composer, ShellCheck and Python 3 for the shell tests). The host PHP is not used, so host
 extension versions do not matter.
 
 ```bash
 docker/ci/run composer install --no-interaction --prefer-dist
 docker/ci/run composer validate --strict
 docker/ci/run composer lint
+docker/ci/run composer test:shell
 docker/ci/run composer test:coverage
 docker/ci/run composer coverage:check
 docker build --file Dockerfile.production .
@@ -151,9 +152,9 @@ separate change.
 
 ## Test stability gate calibration
 
-The "Lint and test" job runs the full suite three times and compares each run with a baseline kept in
+The three-run stability matrix runs the full suite once per isolated GitHub-hosted runner, in parallel with lint and the coverage run. Each stability job compares its duration with the baseline kept in
 `.github/workflows/ci.yml` (`baseline_seconds`, `warning_seconds` = baseline + 30%, `maximum_seconds` = 2x baseline;
-a run above the maximum fails the job, a run above the warning value only warns). The gate exists to catch a 2x slowdown, not to
+a run above the maximum fails its job, a run above the warning value only warns). The aggregate "Lint and test" check fails if any lint, coverage, or stability job fails or is skipped. The gate exists to catch a 2x slowdown, not to
 chase runner noise.
 
 Current calibration (2026-11-12): baseline 420 s, warning 546 s, maximum 840 s (2x baseline). A clean run measured 480 to 606 s after the bounded-memory identity tests (about 60 s together) were added, and a run at 480.84 s failed the old 480 s limit. Earlier calibration (2026-11-02): baseline 150 s, warning 195 s, maximum 300 s. The previous baseline (95 s, maximum 190 s)

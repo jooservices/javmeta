@@ -118,7 +118,8 @@ final class SettingsAdministration
         if ($item['type'] === 'bool' && ! is_bool($value)) {
             return ['field' => $key, 'code' => 'not_boolean'];
         }
-        if (in_array($item['type'], ['int', 'float'], true)) {
+        $cleared = $value === null && $this->settings->isNullable($key);
+        if (! $cleared && in_array($item['type'], ['int', 'float'], true)) {
             if (! is_numeric($value)) {
                 return ['field' => $key, 'code' => 'invalid'];
             }
