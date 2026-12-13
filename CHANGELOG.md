@@ -4,7 +4,7 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
-## [1.4.0] - 2026-12-13
+## [1.4.0] - 2026-12-12
 
 ### Changed
 
