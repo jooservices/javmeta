@@ -855,10 +855,7 @@ final class PublishMetricsCommand extends Command
     {
         $configuredProcesses = $layout->configuredFleetWorkerCount();
         $summary = $budget->summary($configuredProcesses);
-        $bootedSupervisors = config('javmeta_workers.booted_layout.supervisors');
-        $fittedProcesses = is_array($bootedSupervisors)
-            ? array_sum(HorizonWorkerLayout::workerCounts($bootedSupervisors))
-            : $configuredProcesses;
+        $fittedProcesses = $layout->fittedFleetWorkerCount();
 
         return [
             ['name' => MetricStreams::NAMES['postgres_connection_demand'], 'value' => $summary['demand']],

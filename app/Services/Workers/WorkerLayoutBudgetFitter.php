@@ -55,16 +55,23 @@ final class WorkerLayoutBudgetFitter
         $remainder = [];
 
         foreach ($names as $name) {
-            $ideal = $rest * $weight[$name] / $weightTotal;
-            $extra[$name] = (int) floor($ideal);
-            $remainder[$name] = $ideal - floor($ideal);
+            $weightedRest = $rest * $weight[$name];
+            $extra[$name] = intdiv($weightedRest, $weightTotal);
+            $remainder[$name] = $weightedRest % $weightTotal;
         }
 
         $left = $rest - array_sum($extra);
-        usort($names, static function (string $leftName, string $rightName) use ($remainder): int {
+        usort($names, static function (string $leftName, string $rightName) use ($remainder, $supervisors): int {
             $remainderOrder = $remainder[$rightName] <=> $remainder[$leftName];
+            if ($remainderOrder !== 0) {
+                return $remainderOrder;
+            }
 
-            return $remainderOrder !== 0 ? $remainderOrder : strcmp($leftName, $rightName);
+            $leftQueue = (string) ($supervisors[$leftName]['queue'][0] ?? $leftName);
+            $rightQueue = (string) ($supervisors[$rightName]['queue'][0] ?? $rightName);
+            $queueOrder = strcmp($leftQueue, $rightQueue);
+
+            return $queueOrder !== 0 ? $queueOrder : strcmp($leftName, $rightName);
         });
 
         foreach ($names as $name) {

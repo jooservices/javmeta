@@ -62,14 +62,26 @@ counts.
 Change `queue.workers_per_queue` in Settings for the default count. The
 browser and retry equivalents are `worker.browser_workers_per_queue` and
 `worker.retry_workers_per_queue`. Each node's `horizon:reconcile-workers`
-timer runs every minute and applies supported count changes to the running
-supervisors.
+timer attempts reconciliation every minute. A setting change is also subject
+to `worker.reconcile_cooldown_seconds` (shipped value: 600 seconds) and up to
+`worker.reconcile_jitter_seconds` of per-node delay (shipped value: 300
+seconds), so it can take about fifteen minutes to apply.
 
-On a node, sum the `--max-processes` values of its running Horizon supervisor
-processes with:
+The `--max-processes` values on supervisor command lines show what those
+supervisors were started with. A Settings-driven scale change updates the
+running pool without rewriting those command lines, so this count can be stale
+until a supervisor restarts:
 
 ```bash
 pgrep -af 'artisan horizon:supervisor' | awk '{for (i = 1; i <= NF; i++) if ($i ~ /^--max-processes=/) {split($i, value, "="); total += value[2]}} END {print total + 0}'
+```
+
+To check the current pool, count running `horizon:work` processes and inspect
+the layout the application booted:
+
+```bash
+pgrep -af 'artisan horizon:work' | awk 'END {print NR + 0}'
+php artisan tinker --execute="dump(config('javmeta_workers.booted_layout.supervisors'));"
 ```
 
 Count current PostgreSQL client connections for the application role with:
@@ -84,9 +96,22 @@ WHERE backend_type = 'client backend'
 ## Rollback
 
 First lower `queue.workers_per_queue` in Settings. This needs no deploy and
-takes effect within one minute through `horizon:reconcile-workers`.
+is applied by `horizon:reconcile-workers` subject to the cooldown and jitter
+described above.
 
-If the code itself is at fault, deploy the previous tag with
-`deploy/production.sh --ref <previous tag> --start-scheduler` on the primary.
-On worker nodes, run the same command without `--start-scheduler`. This release
-contains no database migration, so rollback is code only.
+If the code itself is at fault, preview the rollback first by running the
+following commands without `--apply`. Then apply the previous tag with
+`--apply` on the primary and each worker. Keep `--start-scheduler` on the
+primary only:
+
+```bash
+# Primary preview, then apply
+deploy/production.sh --ref <previous tag> --start-scheduler
+deploy/production.sh --ref <previous tag> --apply --start-scheduler
+
+# Worker preview, then apply
+deploy/production.sh --ref <previous tag>
+deploy/production.sh --ref <previous tag> --apply
+```
+
+This release contains no database migration, so rollback is code only.

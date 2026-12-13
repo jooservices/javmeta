@@ -141,28 +141,34 @@ final class PublishMetricsCommandTest extends TestCase
         });
     }
 
-    public function test_fitted_worker_metric_sums_the_layout_that_is_booted(): void
+    public function test_fitted_worker_metric_reports_the_fleet_count_without_a_booted_layout(): void
     {
         config()->set([
             'database.default' => 'sqlite',
             'database.connections.sqlite' => ['driver' => 'sqlite', 'database' => ':memory:'],
+            'javmeta_workers.role' => 'worker',
+            'javmeta_queues.workers_per_queue' => 6,
+            'javmeta_queues.direct_workers_per_queue' => null,
+            'javmeta_queues.browser_workers_per_queue' => 2,
+            'javmeta_queues.retry.workers_per_queue' => 1,
+            'javmeta_queues.worker_queue_overrides' => [],
+            'javmeta_queues.worker_node_overrides' => [],
+            'javmeta_queues.postgres_connection_budget' => [
+                'role_limit' => 200,
+                'reserve' => 80,
+                'worker_nodes' => 2,
+                'primary_nodes' => 1,
+            ],
         ]);
         $layout = app(HorizonWorkerLayout::class);
-        $booted = $layout->supervisors();
-        config()->set('javmeta_workers.booted_layout.supervisors', $booted);
+        config()->set('javmeta_workers.booted_layout', []);
         $method = new ReflectionMethod(PublishMetricsCommand::class, 'postgresConnectionBudgetMetrics');
         /** @var list<array{name: string, value: float|int}> $points */
         $points = $method->invoke(app(PublishMetricsCommand::class), $layout, app(PostgresConnectionBudget::class));
         $byName = collect($points)->keyBy('name');
 
-        self::assertSame(
-            $layout->configuredFleetWorkerCount(),
-            $byName->get(MetricStreams::NAMES['worker_processes_configured'])['value'] ?? null,
-        );
-        self::assertSame(
-            array_sum(HorizonWorkerLayout::workerCounts($booted)),
-            $byName->get(MetricStreams::NAMES['worker_processes_fitted'])['value'] ?? null,
-        );
+        self::assertSame(171, $byName->get(MetricStreams::NAMES['worker_processes_configured'])['value'] ?? null);
+        self::assertSame(120, $byName->get(MetricStreams::NAMES['worker_processes_fitted'])['value'] ?? null);
     }
 
     public function test_stats_sampling_failure_does_not_block_openobserve_publication(): void

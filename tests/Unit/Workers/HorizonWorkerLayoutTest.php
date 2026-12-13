@@ -9,6 +9,7 @@ use App\Services\Observability\PostgresConnectionUsage;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
+use RuntimeException;
 use Tests\TestCase;
 
 final class HorizonWorkerLayoutTest extends TestCase
@@ -87,14 +88,41 @@ final class HorizonWorkerLayoutTest extends TestCase
                 'worker' => ['default' => 2],
                 'worker@node.one' => ['default' => 3],
                 'worker@node-two' => ['queues' => ['listing' => 4]],
+                'worker@' => ['default' => 5],
+                123 => [],
             ],
             'javmeta_queues.postgres_connection_budget.worker_nodes' => 3,
             'javmeta_queues.postgres_connection_budget.primary_nodes' => 1,
+            'javmeta_queues.postgres_connection_budget.role_limit' => 200,
+            'javmeta_queues.postgres_connection_budget.reserve' => 80,
         ]);
 
         $workerCount = app(HorizonWorkerLayout::class)->configuredFleetWorkerCount();
 
         self::assertSame(125, $workerCount);
+        self::assertSame(118, app(HorizonWorkerLayout::class)->fittedFleetWorkerCount());
+    }
+
+    public function test_fitted_fleet_worker_count_is_120_for_the_production_budget(): void
+    {
+        $this->configureProductionWorkerLayout(80);
+        $layout = app(HorizonWorkerLayout::class);
+
+        self::assertSame(171, $layout->configuredFleetWorkerCount());
+        self::assertSame(120, $layout->fittedFleetWorkerCount());
+    }
+
+    public function test_fitted_fleet_worker_count_equals_configured_count_when_the_layout_fits(): void
+    {
+        $this->configureProductionWorkerLayout(80);
+        config([
+            'javmeta_queues.workers_per_queue' => 1,
+            'javmeta_queues.browser_workers_per_queue' => 2,
+            'javmeta_queues.retry.workers_per_queue' => 1,
+        ]);
+        $layout = app(HorizonWorkerLayout::class);
+
+        self::assertSame($layout->configuredFleetWorkerCount(), $layout->fittedFleetWorkerCount());
     }
 
     public function test_configured_fleet_worker_count_skips_a_role_with_no_nodes(): void
@@ -108,11 +136,14 @@ final class HorizonWorkerLayoutTest extends TestCase
             'javmeta_queues.worker_node_overrides' => [],
             'javmeta_queues.postgres_connection_budget.primary_nodes' => 0,
             'javmeta_queues.postgres_connection_budget.worker_nodes' => 2,
+            'javmeta_queues.postgres_connection_budget.role_limit' => 5,
+            'javmeta_queues.postgres_connection_budget.reserve' => 0,
         ]);
 
-        $workerCount = app(HorizonWorkerLayout::class)->configuredFleetWorkerCount();
+        $layout = app(HorizonWorkerLayout::class);
 
-        self::assertSame(6, $workerCount);
+        self::assertSame(6, $layout->configuredFleetWorkerCount());
+        self::assertSame(4, $layout->fittedFleetWorkerCount());
     }
 
     public function test_configured_fleet_worker_count_rejects_zero_worker_nodes(): void
@@ -229,6 +260,23 @@ final class HorizonWorkerLayoutTest extends TestCase
                 && ($context['per_node_ceiling'] ?? null) === 40
                 && ($context['fitted_processes'] ?? null) === 40;
         });
+    }
+
+    public function test_apply_fails_open_and_logs_when_the_cache_write_fails(): void
+    {
+        $this->configureProductionWorkerLayout(80);
+        Cache::shouldReceive('add')->once()->andThrow(new RuntimeException('cache unavailable'));
+        Log::shouldReceive('warning')->once()->withArgs(static function (string $message, array $context): bool {
+            return $message === 'Horizon worker settings exceed the PostgreSQL connection budget; fitting the layout to it.'
+                && ($context['configured_demand'] ?? null) === 171
+                && ($context['per_node_ceiling'] ?? null) === 40
+                && ($context['fitted_processes'] ?? null) === 40;
+        });
+
+        $snapshot = app(HorizonWorkerLayout::class)->apply();
+
+        self::assertSame(40, array_sum(HorizonWorkerLayout::workerCounts($snapshot['supervisors'])));
+        self::assertSame($snapshot, config('javmeta_workers.booted_layout'));
     }
 
     private function configureProductionWorkerLayout(int $reserve): void

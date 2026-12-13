@@ -160,6 +160,60 @@ final class WorkerLayoutBudgetFitterTest extends TestCase
         self::assertSame($supervisors, (new WorkerLayoutBudgetFitter())->fit($supervisors, 6));
     }
 
+    public function test_exact_equal_remainders_are_ordered_by_queue_name(): void
+    {
+        $supervisors = [
+            'crawler-detail' => ['maxProcesses' => 5, 'queue' => ['detail']],
+            'crawler-gallery' => ['maxProcesses' => 2, 'queue' => ['gallery']],
+            'crawler-listing' => ['maxProcesses' => 2, 'queue' => ['listing']],
+        ];
+
+        $fitted = (new WorkerLayoutBudgetFitter())->fit($supervisors, 5);
+
+        self::assertSame(3, $fitted['crawler-detail']['maxProcesses']);
+        self::assertSame(1, $fitted['crawler-gallery']['maxProcesses']);
+        self::assertSame(1, $fitted['crawler-listing']['maxProcesses']);
+    }
+
+    public function test_equal_remainders_use_primary_queue_name_before_supervisor_key(): void
+    {
+        $supervisors = [
+            'api-observability' => ['maxProcesses' => 2, 'queue' => ['observability']],
+            'crawler-detail' => ['maxProcesses' => 2, 'queue' => ['detail']],
+        ];
+
+        $fitted = (new WorkerLayoutBudgetFitter())->fit($supervisors, 3);
+
+        self::assertSame(2, $fitted['crawler-detail']['maxProcesses']);
+        self::assertSame(1, $fitted['api-observability']['maxProcesses']);
+    }
+
+    public function test_equal_remainders_fall_back_to_supervisor_key_when_queue_is_absent(): void
+    {
+        $supervisors = [
+            'zulu' => ['maxProcesses' => 2],
+            'alpha' => ['maxProcesses' => 2],
+        ];
+
+        $fitted = (new WorkerLayoutBudgetFitter())->fit($supervisors, 3);
+
+        self::assertSame(1, $fitted['zulu']['maxProcesses']);
+        self::assertSame(2, $fitted['alpha']['maxProcesses']);
+    }
+
+    public function test_equal_primary_queue_names_use_supervisor_key_as_secondary_order(): void
+    {
+        $supervisors = [
+            'zulu' => ['maxProcesses' => 2, 'queue' => ['same']],
+            'alpha' => ['maxProcesses' => 2, 'queue' => ['same']],
+        ];
+
+        $fitted = (new WorkerLayoutBudgetFitter())->fit($supervisors, 3);
+
+        self::assertSame(1, $fitted['zulu']['maxProcesses']);
+        self::assertSame(2, $fitted['alpha']['maxProcesses']);
+    }
+
     /**
      * @return array<string, array<string, mixed>>
      */
