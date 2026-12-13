@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Workers;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Illuminate\Support\Str;
@@ -166,22 +167,57 @@ final class HorizonWorkerLayout
         return $counts;
     }
 
-    public function apply(): array
+    /** @return array{snapshot: array<string, mixed>, summary: array<string, mixed>, fitted: bool, per_node_ceiling: int} */
+    public function effectiveLayout(): array
     {
         $snapshot = $this->snapshot();
         $budget = app(PostgresConnectionBudget::class);
         $summary = $budget->summary($this->configuredFleetWorkerCount());
+        $nodes = $this->nodeCountForRole('main') + $this->nodeCountForRole('worker');
+        $perNodeCeiling = intdiv($summary['process_ceiling'], $nodes);
+        $fitted = false;
+
         if (! $summary['within_budget']) {
-            $defaults = (array) config('horizon.defaults', []);
-            $defaultFleetDemand = $this->workerProcessCount($defaults)
-                * ($this->nodeCountForRole('main') + $this->nodeCountForRole('worker'));
-            $budget->assertWithinBudget($defaultFleetDemand);
-            $snapshot = $this->snapshotForSupervisors($defaults);
-            Log::warning('Horizon worker settings exceed the PostgreSQL connection budget; keeping the code default layout.', [
-                'node' => $snapshot['node'],
-                'configured_demand' => $summary['demand'],
-                'budget_limit' => $summary['budget_limit'],
-            ]);
+            $fittedSupervisors = app(WorkerLayoutBudgetFitter::class)->fit($snapshot['supervisors'], $perNodeCeiling);
+            if ($fittedSupervisors === null) {
+                throw new InvalidArgumentException(sprintf(
+                    'The PostgreSQL connection budget allows %d worker processes per node, fewer than the %d Horizon supervisors this node declares.',
+                    $perNodeCeiling,
+                    count($snapshot['supervisors']),
+                ));
+            }
+
+            $snapshot = $this->snapshotForSupervisors($fittedSupervisors);
+            $fitted = true;
+        }
+
+        return [
+            'snapshot' => $snapshot,
+            'summary' => $summary,
+            'fitted' => $fitted,
+            'per_node_ceiling' => $perNodeCeiling,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function apply(): array
+    {
+        $effectiveLayout = $this->effectiveLayout();
+        $snapshot = $effectiveLayout['snapshot'];
+        if ($effectiveLayout['fitted']) {
+            $summary = $effectiveLayout['summary'];
+            $perNodeCeiling = $effectiveLayout['per_node_ceiling'];
+            $warningKey = 'javmeta:workers:budget-warning:' . $snapshot['node'] . ':' . $snapshot['hash'];
+            if (Cache::add($warningKey, true, 3600)) {
+                Log::warning('Horizon worker settings exceed the PostgreSQL connection budget; fitting the layout to it.', [
+                    'node' => $snapshot['node'],
+                    'configured_demand' => $summary['demand'],
+                    'budget_limit' => $summary['budget_limit'],
+                    'process_ceiling' => $summary['process_ceiling'],
+                    'per_node_ceiling' => $perNodeCeiling,
+                    'fitted_processes' => array_sum(self::workerCounts($snapshot['supervisors'])),
+                ]);
+            }
         }
 
         $environments = array_fill_keys(['production', 'staging', 'local', 'testing'], $snapshot['supervisors']);

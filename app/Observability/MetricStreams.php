@@ -97,6 +97,8 @@ final class MetricStreams
         'postgres_connection_budget_limit' => self::PREFIX . 'postgres_connection_budget_limit',
         'postgres_connection_demand_warning_threshold' => self::PREFIX . 'postgres_connection_demand_warning_threshold',
         'postgres_connection_demand_warning' => self::PREFIX . 'postgres_connection_demand_warning',
+        'worker_processes_configured' => self::PREFIX . 'worker_processes_configured',
+        'worker_processes_fitted' => self::PREFIX . 'worker_processes_fitted',
         'mongo_archive_write_failures' => self::PREFIX . 'mongo_archive_write_failures',
         'elasticsearch_request_failures' => self::PREFIX . 'elasticsearch_request_failures',
         'dep_up' => self::PREFIX . 'dep_up',

@@ -19,6 +19,8 @@ use App\Services\Report\NodeSampleStore;
 use App\Services\Search\ElasticsearchRequestHealth;
 use App\Services\Settings\SettingsService;
 use App\Services\Workers\HorizonLayoutSnapshot;
+use App\Services\Workers\HorizonWorkerLayout;
+use App\Services\Workers\PostgresConnectionBudget;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -83,6 +85,9 @@ final class PublishMetricsCommandTest extends TestCase
         Http::fake([
             'openobserve.test/*' => Http::response(['code' => 200], 200),
         ]);
+        config()->set('javmeta_workers.booted_layout', []);
+        Cache::setDefaultDriver('array');
+        Cache::put('javmeta:postgres:role-connection-limit:' . DB::connection()->getName(), 120, 300);
 
         $this->artisan('obs:publish-metrics')->assertSuccessful();
 
@@ -97,6 +102,8 @@ final class PublishMetricsCommandTest extends TestCase
                     'javmeta_postgres_connection_budget_limit',
                     'javmeta_postgres_connection_demand_warning_threshold',
                     'javmeta_postgres_connection_demand_warning',
+                    'javmeta_worker_processes_configured',
+                    'javmeta_worker_processes_fitted',
                 ], true)) {
                     $point = $metric['gauge']['dataPoints'][0] ?? [];
                     $connectionBudget[$metric['name']] = (float) ($point['asDouble'] ?? $point['asInt'] ?? 0);
@@ -127,9 +134,35 @@ final class PublishMetricsCommandTest extends TestCase
                 && ($connectionBudget['javmeta_postgres_connection_budget_limit'] ?? null) === 90.0
                 && ($connectionBudget['javmeta_postgres_connection_demand_warning_threshold'] ?? null) === 90.0
                 && ($connectionBudget['javmeta_postgres_connection_demand_warning'] ?? null) === 0.0
+                && ($connectionBudget['javmeta_worker_processes_configured'] ?? null) === 66.0
+                && ($connectionBudget['javmeta_worker_processes_fitted'] ?? null) === 66.0
                 && ! str_contains($request->body(), 'javmeta_source_circuit_state')
                 && ! str_contains($request->body(), 'javmeta_source_consecutive_failures');
         });
+    }
+
+    public function test_fitted_worker_metric_sums_the_layout_that_is_booted(): void
+    {
+        config()->set([
+            'database.default' => 'sqlite',
+            'database.connections.sqlite' => ['driver' => 'sqlite', 'database' => ':memory:'],
+        ]);
+        $layout = app(HorizonWorkerLayout::class);
+        $booted = $layout->supervisors();
+        config()->set('javmeta_workers.booted_layout.supervisors', $booted);
+        $method = new ReflectionMethod(PublishMetricsCommand::class, 'postgresConnectionBudgetMetrics');
+        /** @var list<array{name: string, value: float|int}> $points */
+        $points = $method->invoke(app(PublishMetricsCommand::class), $layout, app(PostgresConnectionBudget::class));
+        $byName = collect($points)->keyBy('name');
+
+        self::assertSame(
+            $layout->configuredFleetWorkerCount(),
+            $byName->get(MetricStreams::NAMES['worker_processes_configured'])['value'] ?? null,
+        );
+        self::assertSame(
+            array_sum(HorizonWorkerLayout::workerCounts($booted)),
+            $byName->get(MetricStreams::NAMES['worker_processes_fitted'])['value'] ?? null,
+        );
     }
 
     public function test_stats_sampling_failure_does_not_block_openobserve_publication(): void
