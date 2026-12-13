@@ -25,12 +25,6 @@ parameters:
 			path: app/Console/Commands/Crawler/FeedPoolCommand.php
 
 		-
-			message: '#^Method App\\Console\\Commands\\Observability\\PublishMetricsCommand\:\:dependencyProbeMetrics\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Console/Commands/Observability/PublishMetricsCommand.php
-
-		-
 			message: '#^Unable to resolve the template type TCallbackReturnType in call to static method Illuminate\\Database\\Connection\:\:transaction\(\)$#'
 			identifier: argument.templateType
 			count: 1
@@ -569,9 +563,3 @@ parameters:
 			identifier: missingType.iterableValue
 			count: 1
 			path: app/Services/Settings/SettingsService.php
-
-		-
-			message: '#^Method App\\Services\\Workers\\HorizonWorkerLayout\:\:apply\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Services/Workers/HorizonWorkerLayout.php

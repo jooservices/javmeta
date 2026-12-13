@@ -853,7 +853,9 @@ final class PublishMetricsCommand extends Command
     /** @return list<array{name: string, value: float|int}> */
     private function postgresConnectionBudgetMetrics(HorizonWorkerLayout $layout, PostgresConnectionBudget $budget): array
     {
-        $summary = $budget->summary($layout->configuredFleetWorkerCount());
+        $configuredProcesses = $layout->configuredFleetWorkerCount();
+        $summary = $budget->summary($configuredProcesses);
+        $fittedProcesses = $layout->fittedFleetWorkerCount();
 
         return [
             ['name' => MetricStreams::NAMES['postgres_connection_demand'], 'value' => $summary['demand']],
@@ -861,9 +863,12 @@ final class PublishMetricsCommand extends Command
             ['name' => MetricStreams::NAMES['postgres_connection_budget_limit'], 'value' => $summary['budget_limit']],
             ['name' => MetricStreams::NAMES['postgres_connection_demand_warning_threshold'], 'value' => $summary['warning_threshold']],
             ['name' => MetricStreams::NAMES['postgres_connection_demand_warning'], 'value' => $summary['warning'] ? 1 : 0],
+            ['name' => MetricStreams::NAMES['worker_processes_configured'], 'value' => $configuredProcesses],
+            ['name' => MetricStreams::NAMES['worker_processes_fitted'], 'value' => $fittedProcesses],
         ];
     }
 
+    /** @return list<array{name: string, value: int, labels: array{dependency: string}}> */
     private function dependencyProbeMetrics(ElasticsearchHttpClient $elasticsearch): array
     {
         $points = [];

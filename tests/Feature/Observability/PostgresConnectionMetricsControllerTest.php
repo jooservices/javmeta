@@ -30,7 +30,7 @@ final class PostgresConnectionMetricsControllerTest extends TestCase
             ],
             'javmeta_alerts.postgres_connection_budget_warning_percent' => 75,
         ]);
-        $this->mockPostgresUsage(45, 200);
+        $this->mockPostgresUsage(45, 100);
 
         $response = $this->get('/metrics');
 
@@ -88,13 +88,11 @@ final class PostgresConnectionMetricsControllerTest extends TestCase
     private function mockPostgresUsage(int $connections, int $limit): void
     {
         $connection = Mockery::mock(Connection::class);
-        $connection->shouldReceive('getDriverName')->twice()->andReturn('pgsql');
-        $connection->shouldReceive('getName')->once()->andReturn('pgsql');
-        $connection->shouldReceive('selectOne')->twice()->andReturn(
-            (object) ['connection_count' => $connections],
-            (object) ['connection_limit' => $limit],
-        );
-        DB::shouldReceive('connection')->twice()->andReturn($connection);
-        Cache::shouldReceive('remember')->once()->andReturnUsing(static fn(string $key, int $seconds, callable $callback): int => $callback());
+        $connection->shouldReceive('getDriverName')->times(3)->andReturn('pgsql');
+        $connection->shouldReceive('getName')->twice()->andReturn('pgsql');
+        $connection->shouldReceive('selectOne')->once()->andReturn((object) ['connection_count' => $connections]);
+        DB::shouldReceive('connection')->times(3)->andReturn($connection);
+        Cache::setDefaultDriver('array');
+        Cache::put('javmeta:postgres:role-connection-limit:pgsql', $limit, 300);
     }
 }
