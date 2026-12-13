@@ -18,15 +18,22 @@ final class PostgresConnectionUsage
             return null;
         }
 
-        return Cache::remember(
-            'javmeta:postgres:role-connection-limit:' . $connection->getName(),
-            self::ROLE_LIMIT_CACHE_SECONDS,
-            static function () use ($connection): ?int {
-                $row = $connection->selectOne("SELECT CASE WHEN role.rolconnlimit = -1 THEN current_setting('max_connections')::integer ELSE role.rolconnlimit END AS connection_limit FROM pg_roles AS role WHERE role.rolname = current_user");
+        $key = 'javmeta:postgres:role-connection-limit:' . $connection->getName();
+        $cached = Cache::get($key);
 
-                return isset($row->connection_limit) ? max(1, (int) $row->connection_limit) : null;
-            },
-        );
+        // A cache store can return a number as a string or an unusable value, so re-check it at the boundary.
+        if ($cached !== null) {
+            $limit = is_numeric($cached) ? (int) $cached : null;
+
+            return $limit !== null && $limit > 0 ? $limit : null;
+        }
+
+        $row = $connection->selectOne("SELECT CASE WHEN role.rolconnlimit = -1 THEN current_setting('max_connections')::integer ELSE role.rolconnlimit END AS connection_limit FROM pg_roles AS role WHERE role.rolname = current_user");
+        $limit = isset($row->connection_limit) ? max(1, (int) $row->connection_limit) : null;
+
+        Cache::put($key, $limit, self::ROLE_LIMIT_CACHE_SECONDS);
+
+        return $limit;
     }
 
     public function currentRoleConnections(): ?int
