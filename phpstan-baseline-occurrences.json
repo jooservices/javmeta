@@ -188,7 +188,7 @@
             "line": 29,
             "identifier": "missingType.iterableValue",
             "messageHash": "048cf728e251c921d2957af3966a609ec42c16743d9ac5df310a284d1e8aa90c",
-            "sourceHash": "e1812e0dbc51533950d6fa8e600b87156f841cd337978924e52d6a5d0e26ffa2"
+            "sourceHash": "4e789b3e56ef3a3a7eeb314143b9bcceafb49c4810b45c7322361b0243597212"
         },
         {
             "path": "app/Services/Alerts/AlertEvaluationService.php",
@@ -210,13 +210,6 @@
             "identifier": "missingType.iterableValue",
             "messageHash": "941dd7241240773372d0056b07e5007aba0f81e09cbfdb31528ace23de5c6a7b",
             "sourceHash": "9989f973ffd6129e5a3cf55f1adb992528fd3d647824f41a87fd37c3d958631a"
-        },
-        {
-            "path": "app/Services/Alerts/AlertEvaluationService.php",
-            "line": 290,
-            "identifier": "missingType.iterableValue",
-            "messageHash": "25d232a39c8c61600359c6c4169f9dcd14a0a034e804647316c64ef83988a8d1",
-            "sourceHash": "68eec9e379a7dd3046162c0bb8e13ab602363bcd171fa1639da2f22ee30f2c5f"
         },
         {
             "path": "app/Services/Archive/MongoSiteArchive.php",

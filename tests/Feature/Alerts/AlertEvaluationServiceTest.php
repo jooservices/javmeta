@@ -503,6 +503,157 @@ final class AlertEvaluationServiceTest extends TestCase
         self::assertSame(3, $recoveryAttempts);
     }
 
+    public function test_ac1_evaluator_retries_recovery_only_on_webhook_after_telegram_accepts(): void
+    {
+        $this->setSuccessRateTier('critical');
+        $attempts = ['telegram_open' => 0, 'telegram_recovery' => 0, 'webhook_open' => 0, 'webhook_recovery' => 0];
+        $telegram = new class ($attempts) implements AlertChannel {
+            /** @param array<string, int> $attempts */
+            public function __construct(private array &$attempts) {}
+
+            public function send(string $subject, string $body, array $context = []): bool
+            {
+                $key = ($context['alert_state'] ?? '') === 'resolved' ? 'telegram_recovery' : 'telegram_open';
+                $this->attempts[$key]++;
+
+                return true;
+            }
+        };
+        $webhook = new class ($attempts) implements AlertChannel {
+            /** @param array<string, int> $attempts */
+            public function __construct(private array &$attempts) {}
+
+            public function send(string $subject, string $body, array $context = []): bool
+            {
+                $key = ($context['alert_state'] ?? '') === 'resolved' ? 'webhook_recovery' : 'webhook_open';
+                $this->attempts[$key]++;
+
+                return $key !== 'webhook_recovery' || $this->attempts[$key] > 1;
+            }
+        };
+        config(['javmeta_alerts.channels' => ['telegram', 'webhook']]);
+        $this->bindChannels(['telegram' => $telegram, 'webhook' => $webhook]);
+        $this->useSnapshot($this->snapshot(100, 80));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        $this->travel(1)->minute();
+        $this->useSnapshot($this->snapshot(100, 90));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+        self::assertSame(1, $attempts['telegram_recovery']);
+        self::assertSame(1, $attempts['webhook_recovery']);
+
+        $this->travel(30)->minutes();
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        self::assertSame(1, $attempts['telegram_recovery']);
+        self::assertSame(2, $attempts['webhook_recovery']);
+        $event = AlertEvent::query()->where('rule', 'success_rate')->firstOrFail();
+        self::assertSame(1, $event->getAttribute('channel_state')['telegram']['recovery_attempts']);
+        self::assertSame(2, $event->getAttribute('channel_state')['webhook']['recovery_attempts']);
+        self::assertNotNull($event->getAttribute('recovery_completed_at'));
+    }
+
+    public function test_ac2_evaluator_does_not_repeat_recovery_after_every_channel_accepts(): void
+    {
+        $this->setSuccessRateTier('critical');
+        $attempts = ['telegram_open' => 0, 'telegram_recovery' => 0, 'webhook_open' => 0, 'webhook_recovery' => 0];
+        $telegram = new class ($attempts) implements AlertChannel {
+            /** @param array<string, int> $attempts */
+            public function __construct(private array &$attempts) {}
+
+            public function send(string $subject, string $body, array $context = []): bool
+            {
+                $key = ($context['alert_state'] ?? '') === 'resolved' ? 'telegram_recovery' : 'telegram_open';
+                $this->attempts[$key]++;
+
+                return true;
+            }
+        };
+        $webhook = new class ($attempts) implements AlertChannel {
+            /** @param array<string, int> $attempts */
+            public function __construct(private array &$attempts) {}
+
+            public function send(string $subject, string $body, array $context = []): bool
+            {
+                $key = ($context['alert_state'] ?? '') === 'resolved' ? 'webhook_recovery' : 'webhook_open';
+                $this->attempts[$key]++;
+
+                return true;
+            }
+        };
+        config(['javmeta_alerts.channels' => ['telegram', 'webhook']]);
+        $this->bindChannels(['telegram' => $telegram, 'webhook' => $webhook]);
+        $this->useSnapshot($this->snapshot(100, 80));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        $this->travel(1)->minute();
+        $this->useSnapshot($this->snapshot(100, 90));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+        $sentAfterRecovery = $attempts;
+
+        $this->travel(1)->minute();
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        self::assertSame($sentAfterRecovery, $attempts);
+        self::assertSame(1, $sentAfterRecovery['telegram_recovery']);
+        self::assertSame(1, $sentAfterRecovery['webhook_recovery']);
+        self::assertNotNull(AlertEvent::query()->where('rule', 'success_rate')->firstOrFail()->getAttribute('recovery_completed_at'));
+    }
+
+    public function test_ac3_exhausted_recovery_failure_is_recorded_for_webhook_only(): void
+    {
+        $this->setSuccessRateTier('critical');
+        config([
+            'javmeta_alerts.channels' => ['telegram', 'webhook'],
+            'javmeta_alerts.cooldown_minutes' => 1,
+            'javmeta_alerts.recovery_retry_max_attempts' => 2,
+        ]);
+        $attempts = ['telegram_open' => 0, 'telegram_recovery' => 0, 'webhook_open' => 0, 'webhook_recovery' => 0];
+        $telegram = new class ($attempts) implements AlertChannel {
+            /** @param array<string, int> $attempts */
+            public function __construct(private array &$attempts) {}
+
+            public function send(string $subject, string $body, array $context = []): bool
+            {
+                $key = ($context['alert_state'] ?? '') === 'resolved' ? 'telegram_recovery' : 'telegram_open';
+                $this->attempts[$key]++;
+
+                return true;
+            }
+        };
+        $webhook = new class ($attempts) implements AlertChannel {
+            /** @param array<string, int> $attempts */
+            public function __construct(private array &$attempts) {}
+
+            public function send(string $subject, string $body, array $context = []): bool
+            {
+                $key = ($context['alert_state'] ?? '') === 'resolved' ? 'webhook_recovery' : 'webhook_open';
+                $this->attempts[$key]++;
+
+                return $key !== 'webhook_recovery';
+            }
+        };
+        $this->bindChannels(['telegram' => $telegram, 'webhook' => $webhook]);
+        $this->useSnapshot($this->snapshot(100, 80));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        $this->travel(1)->minute();
+        $this->useSnapshot($this->snapshot(100, 90));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+        $this->travel(1)->minute();
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        $event = AlertEvent::query()->where('rule', 'success_rate')->firstOrFail();
+        $channelState = $event->getAttribute('channel_state');
+        self::assertSame(1, $attempts['telegram_recovery']);
+        self::assertSame(2, $attempts['webhook_recovery']);
+        self::assertSame(1, $channelState['telegram']['recovery_attempts']);
+        self::assertSame(2, $channelState['webhook']['recovery_attempts']);
+        self::assertArrayNotHasKey('recovery_failed_at', $channelState['telegram']);
+        self::assertIsNumeric($channelState['webhook']['recovery_failed_at'] ?? null);
+        self::assertNotNull($event->getAttribute('recovery_completed_at'));
+    }
+
     public function test_superseded_recovery_does_not_resolve_a_new_episode_policy_cause(): void
     {
         $this->setSuccessRateTier('critical');

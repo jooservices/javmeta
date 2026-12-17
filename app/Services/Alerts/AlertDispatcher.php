@@ -26,15 +26,21 @@ final class AlertDispatcher
      * @param array<string, mixed> $context
      * @return list<string>
      */
-    public function dispatchChannels(string $subject, string $body, array $context = [], bool $force = false, ?array $onlyChannels = null): array
-    {
+    public function dispatchChannels(
+        string $subject,
+        string $body,
+        array $context = [],
+        bool $force = false,
+        ?array $onlyChannels = null,
+        bool $recoveryManaged = false,
+    ): array {
         $templateKey = is_string($context['template_key'] ?? null) ? $context['template_key'] : null;
         $policy = null;
         if ($templateKey !== null && ! ($context['policy_prepared'] ?? false)) {
             $policy = app(NotificationPolicyDispatcher::class);
             $decision = $policy->prepare($templateKey, $context);
             if ($decision !== null && ! $decision['allowed']) {
-                if ($decision['resolved'] && $decision['reason'] !== 'reserved') {
+                if ($decision['resolved'] && $decision['reason'] !== 'reserved' && ! $recoveryManaged) {
                     $cause = is_string($context['notification_cause'] ?? null)
                         ? $context['notification_cause']
                         : (is_string($context['rule'] ?? null) ? $context['rule'] : '');
@@ -56,7 +62,9 @@ final class AlertDispatcher
         }
         $sent = $this->channels?->dispatch($subject, $body, $context, $force, $onlyChannels) ?? [];
         if ($policy !== null && isset($context['notification_policy_decision'])) {
-            if ($sent !== []) {
+            if ($decision['resolved'] && $recoveryManaged) {
+                $policy->release($decision);
+            } elseif ($sent !== []) {
                 $policy->recordSent($context['notification_policy_decision']);
                 if ($context['notification_policy_decision']['resolved']) {
                     $policy->resolveCause($context['notification_policy_decision']['policy_key'], (string) ($context['notification_cause'] ?? $context['rule'] ?? ''));

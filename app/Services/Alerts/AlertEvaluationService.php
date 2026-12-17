@@ -224,6 +224,7 @@ final class AlertEvaluationService
                 $message['body'],
                 $message['context'],
                 onlyChannels: $dueChannels,
+                recoveryManaged: true,
             );
             foreach ($delivered as $channel) {
                 $channelState[$channel]['recovery_notified_at'] = now()->getTimestamp();
@@ -232,11 +233,17 @@ final class AlertEvaluationService
 
         $complete = true;
         foreach ($openChannels as $channel) {
-            if (! is_numeric($channelState[$channel]['recovery_notified_at'] ?? null)
-                && (int) ($channelState[$channel]['recovery_attempts'] ?? 0) < $maxAttempts) {
-                $complete = false;
-                break;
+            if (is_numeric($channelState[$channel]['recovery_notified_at'] ?? null)) {
+                continue;
             }
+
+            if ((int) ($channelState[$channel]['recovery_attempts'] ?? 0) >= $maxAttempts) {
+                $channelState[$channel]['recovery_failed_at'] ??= now()->getTimestamp();
+
+                continue;
+            }
+
+            $complete = false;
         }
         $attributes = ['channel_state' => $channelState];
         if ($complete) {
@@ -286,7 +293,10 @@ final class AlertEvaluationService
         return false;
     }
 
-    /** @return array<string, array<string, int>> */
+    /**
+     * @param array<string, mixed> $event
+     * @return array<string, array<string, int>>
+     */
     private function channelState(array $event): array
     {
         $state = $event['channel_state'] ?? null;
