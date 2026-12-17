@@ -12,6 +12,7 @@ use App\Services\Notifications\NotificationPolicyService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 final class SourceAlertPartialDeliveryBehaviorTest extends TestCase
@@ -72,17 +73,34 @@ final class SourceAlertPartialDeliveryBehaviorTest extends TestCase
         self::assertSame(['telegram' => 2, 'webhook' => 2], $attempts);
     }
 
-    public function test_source_recovery_retry_is_blocked_after_partial_delivery_by_shared_policy_path(): void
+    public function test_ac1_source_recovery_retries_the_channel_that_failed_after_partial_delivery(): void
     {
-        $webhook = new class implements AlertChannel {
+        $attempts = ['telegram_recovery' => 0, 'webhook_recovery' => 0];
+        $webhook = new class ($attempts) implements AlertChannel {
+            /** @param array<string, int> $attempts */
+            public function __construct(private array &$attempts) {}
+
             public function send(string $subject, string $body, array $context = []): bool
             {
-                return ($context['alert_state'] ?? null) !== 'resolved';
+                if (($context['alert_state'] ?? null) !== 'resolved') {
+                    return true;
+                }
+
+                $this->attempts['webhook_recovery']++;
+
+                return $this->attempts['webhook_recovery'] > 1;
             }
         };
-        $telegram = new class implements AlertChannel {
+        $telegram = new class ($attempts) implements AlertChannel {
+            /** @param array<string, int> $attempts */
+            public function __construct(private array &$attempts) {}
+
             public function send(string $subject, string $body, array $context = []): bool
             {
+                if (($context['alert_state'] ?? null) === 'resolved') {
+                    $this->attempts['telegram_recovery']++;
+                }
+
                 return true;
             }
         };
@@ -91,16 +109,22 @@ final class SourceAlertPartialDeliveryBehaviorTest extends TestCase
         $this->savePolicy(['tier' => 'critical', 'cooldown_minutes' => 1]);
 
         self::assertSame(['telegram', 'webhook'], $dispatcher->dispatchChannels('', '', $context));
-        self::assertSame(
-            ['telegram'],
-            $dispatcher->dispatchChannels('', '', array_replace($context, ['alert_state' => 'resolved', 'severity' => 'info'])),
-        );
+        $recoveryContext = array_replace($context, [
+            'alert_state' => 'resolved',
+            'severity' => 'info',
+        ]);
+        self::assertSame(['telegram'], $dispatcher->dispatchChannels('', '', $recoveryContext, recoveryManaged: true));
+        $policyEvent = DB::table('notification_policy_events')->first();
+        self::assertNotNull($policyEvent);
+        self::assertNull($policyEvent->resolved_at);
+        self::assertNull($policyEvent->reserved_at);
 
         CarbonImmutable::setTestNow(now()->addMinutes(2));
         self::assertSame(
-            [],
-            $dispatcher->dispatchChannels('', '', array_replace($context, ['alert_state' => 'resolved', 'severity' => 'info']), onlyChannels: ['webhook']),
+            ['webhook'],
+            $dispatcher->dispatchChannels('', '', $recoveryContext, onlyChannels: ['webhook'], recoveryManaged: true),
         );
+        self::assertSame(['telegram_recovery' => 1, 'webhook_recovery' => 2], $attempts);
     }
 
     /** @param array<string, AlertChannel> $channels */

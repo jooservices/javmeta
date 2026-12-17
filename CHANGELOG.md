@@ -15,6 +15,7 @@ Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
 ### Fixed
 
+- Alert recovery policy state stays pending while any previously notified channel still has recovery attempts, so a channel that failed can retry after cooldown without duplicating recovery messages to channels that already accepted them. Exhausted channel failures are recorded in that channel's alert state (JOOXCR-734).
 - Stale rate alerts now close based on `last_sampled_at`, which is refreshed whenever a rule is measured; legacy events with no sample timestamp continue to use `started_at` (JOOXCR-740).
 - The installer refreshes systemd unit files as the operator, while no other deployment holds the target lock, before handing deployment to the service account. Its privilege check now asks only for the complete `systemctl` commands generated in that account's sudoers, so normal `--apply` restarts units without a grant for the path-dependent `refresh-units.sh` script (JOOXCR-739).
 - The PostgreSQL role connection limit is cast back to an integer when it comes from the cache. A Redis cache store returns the cached number as a string, so `PostgresConnectionUsage::currentRoleLimit()` violated its own `?int` return type on every call after the first: `php artisan alerts:evaluate` crashed and stopped evaluating every alert on the node, and the connection budget silently fell back to the configured limit of 120 instead of the real 200. Found by the 1.4.0 canary on the primary node and fixed before the release (JOOXCR-753).
