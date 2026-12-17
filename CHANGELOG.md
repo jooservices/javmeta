@@ -15,6 +15,7 @@ Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
 ### Fixed
 
+- Stale rate alerts now close based on `last_sampled_at`, which is refreshed whenever a rule is measured; legacy events with no sample timestamp continue to use `started_at` (JOOXCR-740).
 - The PostgreSQL role connection limit is cast back to an integer when it comes from the cache. A Redis cache store returns the cached number as a string, so `PostgresConnectionUsage::currentRoleLimit()` violated its own `?int` return type on every call after the first: `php artisan alerts:evaluate` crashed and stopped evaluating every alert on the node, and the connection budget silently fell back to the configured limit of 120 instead of the real 200. Found by the 1.4.0 canary on the primary node and fixed before the release (JOOXCR-753).
 - The stored Horizon worker layout is no longer discarded when configured demand exceeds the PostgreSQL connection budget. The budget reads the role limit from PostgreSQL instead of a hard-coded 120, so a role allowed 200 connections gets the real limit; an over-budget layout is shrunk to fit, keeping at least one process per supervisor and never more than configured, instead of being replaced by the code-default layout. `horizon:reconcile-workers` reconciles toward that fitted layout instead of refusing every change. The condition is logged once per node and layout per hour instead of on every application boot, which on the primary node wrote 45,767 identical warning lines and 1,283 refusals in 24 hours. A budget that cannot hold one process per supervisor is refused loudly instead of silently falling back (JOOXCR-753).
 - The shell gate `composer test:shell` passes again with ShellCheck 0.9.0 (it reported 24 findings in 6 files on develop; CI does not run it) without any new suppression comment: `NODE_ROLE_CHANGED` is exported, `A && B || C` chains became `if` statements, the newest daily backup is picked with `find` instead of parsing `ls`, and the node role change tracking has tests (JOOXCR-750).
@@ -22,7 +23,7 @@ Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
 ### Database migrations
 
-None. This release contains no database migration.
+One additive migration: `2026_12_17_000001_add_last_sampled_at_to_alert_events` adds nullable `alert_events.last_sampled_at`; existing application versions ignore the column during rollback.
 
 ## [1.3.1] - 2026-12-11
 

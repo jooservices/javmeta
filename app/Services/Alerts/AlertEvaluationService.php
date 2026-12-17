@@ -62,12 +62,14 @@ final class AlertEvaluationService
                     'value' => $condition['value'],
                     'threshold' => $condition['threshold'],
                     'started_at' => now(),
+                    'last_sampled_at' => now(),
                 ]);
             } else {
                 $attributes = [
                     'severity' => $condition['severity'],
                     'value' => $condition['value'],
                     'threshold' => $condition['threshold'],
+                    'last_sampled_at' => now(),
                 ];
                 $this->persistEvent($event, $attributes);
             }
@@ -147,7 +149,12 @@ final class AlertEvaluationService
             'context' => $context,
         ];
 
-        $attributes = ['value' => $value, 'threshold' => $threshold, 'resolved_at' => now()];
+        $attributes = [
+            'value' => $value,
+            'threshold' => $threshold,
+            'last_sampled_at' => now(),
+            'resolved_at' => now(),
+        ];
         if (! (bool) config('javmeta_alerts.recovery_notice', true)) {
             $attributes['recovery_completed_at'] = now();
         }
@@ -169,13 +176,13 @@ final class AlertEvaluationService
      */
     private function closeIfStale(array &$event): void
     {
-        $startedAt = $event['started_at'] ?? null;
-        if ($startedAt === null) {
+        $lastSampledAt = $event['last_sampled_at'] ?? $event['started_at'] ?? null;
+        if ($lastSampledAt === null) {
             return;
         }
 
         $staleAfter = now()->subHours(max(1, (int) config('javmeta_alerts.stale_event_hours', 24)));
-        if (\Illuminate\Support\Carbon::parse($startedAt)->greaterThan($staleAfter)) {
+        if (CarbonImmutable::parse($lastSampledAt)->greaterThan($staleAfter)) {
             return;
         }
 
