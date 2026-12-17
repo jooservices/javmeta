@@ -278,6 +278,18 @@ refresh_systemd_units() {
     fi
   )
 }
+# The operator refreshes the unit files only while no deployment holds the target's lock, so a rejected
+# concurrent deployment cannot change the units an active one will restart. The lock is opened read-only
+# (flock needs no write access) and released before the hand-off, where the service account takes it itself.
+refresh_units_under_deploy_lock() {
+  local lock="${answers[TARGET_DIR]}/shared/deploy.lock"
+  if [[ -r "$lock" ]]; then
+    exec 8<"$lock"
+    flock -n 8 || { exec 8<&-; die 'Another deployment is in progress.'; }
+  fi
+  step 'Refresh systemd units' refresh_systemd_units apply
+  exec 8<&-
+}
 check_service_privileges() {
   (( ! no_systemd )) || return 0
   local unit action missing=()
@@ -553,7 +565,7 @@ install_main() {
   # account's sudoers: that file was written only by the package installer, so the apply failed halfway.
   if (( ! ${answers[INSTALL_NODE]:-0} )) && [[ "$(id -un 2>/dev/null || id -u)" != "${answers[SERVICE_USER]}" ]] && (( ! no_systemd )); then
     install_service_sudoers
-    step 'Refresh systemd units' refresh_systemd_units apply
+    refresh_units_under_deploy_lock
   fi
   if [[ "$(id -un 2>/dev/null || id -u)" != "${answers[SERVICE_USER]}" && "$(id -u)" != "${answers[SERVICE_USER]}" ]]; then
     local preserved='' handoff=()

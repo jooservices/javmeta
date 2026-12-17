@@ -163,10 +163,36 @@ test_ac1_apply_refreshes_as_operator_and_restarts_units() {
   ! grep -q '^sudo -n -l bash .*refresh-units.sh$' "$CALLS" || fail 'AC1: privilege check still requested refresh-units.sh'
 }
 
+# AC1: a deployment that holds the target lock keeps its unit files; a second one is rejected before any refresh.
+test_ac1_refresh_is_rejected_while_another_deployment_holds_the_lock() {
+  local target="$fixture/locked-node" holder
+  jq --arg target "$target" \
+    '.TARGET_DIR=$target | .BACKUP_FILE=($target+".dump") | .SERVICE_USER="svc-other"' \
+    "$fixture/answers.json" > "$fixture/locked-answers.json"
+  chmod 600 "$fixture/locked-answers.json"
+  printf backup > "$target.dump"
+  mkdir -p "$target/shared"
+  : > "$target/shared/deploy.lock"
+  flock -n "$target/shared/deploy.lock" sleep 30 &
+  holder=$!
+  sleep 1
+  : > "$CALLS"
+  if OPERATOR_CONTEXT=1 EXECUTE_HANDOFF=1 VALIDATE_SUDOERS=1 \
+    bash "$script" --non-interactive --config "$fixture/locked-answers.json" \
+      --skip-os-install --ref v-test --start-scheduler --apply > "$fixture/locked-log" 2>&1; then
+    kill "$holder" 2>/dev/null || true
+    fail 'AC1: a second deployment was accepted while the first held the lock'
+  fi
+  kill "$holder" 2>/dev/null || true
+  wait "$holder" 2>/dev/null || true
+  grep -q 'Another deployment is in progress' "$fixture/locked-log" || fail 'AC1: the rejection did not name the running deployment'
+  ! grep -q 'refresh-units.sh' "$CALLS" || fail 'AC1: units were refreshed while another deployment held the lock'
+}
+
 case "${INSTALL_TEST_ONLY:-all}" in
   AC1) test_ac1_apply_refreshes_as_operator_and_restarts_units; echo 'OK (AC1 systemd apply smoke)'; exit ;;
   AC2) test_ac2_privilege_check_matches_rendered_sudoers; echo 'OK (AC2 privilege contract)'; exit ;;
-  all) test_ac1_apply_refreshes_as_operator_and_restarts_units; test_ac2_privilege_check_matches_rendered_sudoers ;;
+  all) test_ac1_apply_refreshes_as_operator_and_restarts_units; test_ac1_refresh_is_rejected_while_another_deployment_holds_the_lock; test_ac2_privilege_check_matches_rendered_sudoers ;;
   *) fail 'INSTALL_TEST_ONLY must be AC1 or AC2' ;;
 esac
 
