@@ -358,6 +358,85 @@ final class AlertEvaluationServiceTest extends TestCase
         self::assertNull(AlertEvent::query()->where('rule', 'success_rate')->firstOrFail()->getAttribute('resolved_at'));
     }
 
+    public function test_ac1_rate_alert_stays_open_when_its_last_sample_was_five_minutes_ago(): void
+    {
+        DB::table('alert_events')->insert([
+            'rule' => 'success_rate',
+            'severity' => 'warning',
+            'value' => 80,
+            'threshold' => 85,
+            'started_at' => now()->subHours(25),
+            'last_sampled_at' => now()->subMinutes(5),
+        ]);
+        $sentBefore = count($this->sent);
+        $this->useSnapshot($this->snapshot(99, 99));
+
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        $event = AlertEvent::query()->where('rule', 'success_rate')->firstOrFail();
+        self::assertNull($event->getAttribute('resolved_at'));
+        self::assertCount($sentBefore, $this->sent);
+    }
+
+    public function test_ac1_firing_and_measured_recovery_refresh_last_sampled_at(): void
+    {
+        $this->useSnapshot($this->snapshot(100, 80));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        $event = AlertEvent::query()->where('rule', 'success_rate')->firstOrFail();
+        self::assertEquals(now()->toDateTimeString(), $event->getAttribute('last_sampled_at')->toDateTimeString());
+
+        $this->travel(1)->minute();
+        $this->useSnapshot($this->snapshot(100, 90));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        $event = $event->fresh();
+        self::assertNotNull($event->getAttribute('resolved_at'));
+        self::assertEquals(now()->toDateTimeString(), $event->getAttribute('last_sampled_at')->toDateTimeString());
+    }
+
+    public function test_ac2_rate_alert_with_a_last_sample_older_than_24_hours_closes_without_a_message(): void
+    {
+        DB::table('alert_events')->insert([
+            'rule' => 'success_rate',
+            'severity' => 'warning',
+            'value' => 80,
+            'threshold' => 85,
+            'started_at' => now()->subHour(),
+            'last_sampled_at' => now()->subHours(25),
+        ]);
+        $sentBefore = count($this->sent);
+        $this->useSnapshot($this->snapshot(99, 99));
+
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        $event = AlertEvent::query()->where('rule', 'success_rate')->firstOrFail();
+        self::assertNotNull($event->getAttribute('resolved_at'));
+        self::assertNotNull($event->getAttribute('recovery_completed_at'));
+        self::assertCount($sentBefore, $this->sent);
+    }
+
+    public function test_ac3_legacy_rate_alert_without_a_last_sample_uses_started_at(): void
+    {
+        DB::table('alert_events')->insert([
+            'rule' => 'success_rate',
+            'severity' => 'warning',
+            'value' => 80,
+            'threshold' => 85,
+            'started_at' => now()->subHours(25),
+            'last_sampled_at' => null,
+        ]);
+        $sentBefore = count($this->sent);
+        $this->useSnapshot($this->snapshot(99, 99));
+
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        $event = AlertEvent::query()->where('rule', 'success_rate')->firstOrFail();
+        self::assertNotNull($event->getAttribute('resolved_at'));
+        self::assertNotNull($event->getAttribute('recovery_completed_at'));
+        self::assertCount($sentBefore, $this->sent);
+    }
+
     public function test_an_open_rate_alert_without_a_sample_for_a_day_is_closed_without_a_message(): void
     {
         $this->useSnapshot($this->snapshot(100, 80));
