@@ -8,6 +8,7 @@ Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
 ### Changed
 
+- Every direct Composer dependency (Laravel framework 13.48.0, mongodb/mongodb 2.6.0, Pint, PHPUnit, PHPStan PHPUnit extension, CaptainHook) and every npm dependency of the UI and of the UI test project (Mantine 9.9.1, Vite 8.4.4, Playwright 1.66.0 and others) is at its latest release; `composer audit` reports no advisory (it reported 31 before) and `npm outdated` is empty in both projects (JOOXCR-732).
 - The PostgreSQL role connection alert now fires at 90% of the role limit instead of 60%, keeping the worker ceiling below the alert threshold and the threshold below the role limit (170 < 180 < 200 with the deployed reserve of 30); a unit test guards the repository values. The gauges `javmeta_worker_processes_configured` and `javmeta_worker_processes_fitted` are published alongside the existing connection budget metrics (JOOXCR-753).
 - The stored setting `alerts.pg_connections_max`, when it contains an absolute number, still overrides the percentage and must be cleared in Settings for the new threshold to apply. `queue.workers_per_queue` is set to 1 on the production nodes, the layout they already run (JOOXCR-753).
 - The CI workflow runs the shell gate `composer test:shell` (ShellCheck and the shell tests of the deploy, backup and install scripts) in the Lint job, so a ShellCheck regression turns the pull request red; it was not run by CI before. The CI image gets `python3`, which the shell test of `docker/dev/shared-run` needs (JOOXCR-752).

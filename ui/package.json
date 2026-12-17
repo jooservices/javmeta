@@ -27,7 +27,7 @@
     "recharts": "^3.11.3"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.66.0",
     "@vitejs/plugin-react": "^6.3.0",
     "postcss": "^8.5.33",
     "postcss-preset-mantine": "^1.18.0",
