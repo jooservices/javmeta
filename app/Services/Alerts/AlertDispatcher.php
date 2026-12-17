@@ -63,7 +63,7 @@ final class AlertDispatcher
         $sent = $this->channels?->dispatch($subject, $body, $context, $force, $onlyChannels) ?? [];
         if ($policy !== null && isset($context['notification_policy_decision'])) {
             if ($decision['resolved'] && $recoveryManaged) {
-                $policy->release($decision);
+                $sent !== [] ? $policy->recordDelivered($decision) : $policy->release($decision);
             } elseif ($sent !== []) {
                 $policy->recordSent($context['notification_policy_decision']);
                 if ($context['notification_policy_decision']['resolved']) {

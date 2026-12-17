@@ -840,6 +840,69 @@ final class AlertEvaluationServiceTest extends TestCase
         ));
     }
 
+    public function test_ac1_accepted_managed_recovery_is_counted_without_resolving_the_cause(): void
+    {
+        $this->setSuccessRateTier('critical');
+        $telegram = new class implements AlertChannel {
+            public function send(string $subject, string $body, array $context = []): bool
+            {
+                return true;
+            }
+        };
+        $webhook = new class implements AlertChannel {
+            public function send(string $subject, string $body, array $context = []): bool
+            {
+                return ($context['alert_state'] ?? '') !== 'resolved';
+            }
+        };
+        config(['javmeta_alerts.channels' => ['telegram', 'webhook']]);
+        $this->bindChannels(['telegram' => $telegram, 'webhook' => $webhook]);
+        $this->useSnapshot($this->snapshot(100, 80));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+        $openedSentAt = (string) DB::table('notification_policy_events')->where('notification_key', 'crawl.success_rate_low')->value('last_sent_at');
+
+        $this->travel(5)->minutes();
+        $this->useSnapshot($this->snapshot(100, 90));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        $row = DB::table('notification_policy_events')->where('notification_key', 'crawl.success_rate_low')->first();
+        self::assertNotNull($row);
+        self::assertNull($row->resolved_at, 'a partially delivered recovery must not resolve the cause');
+        self::assertGreaterThan(CarbonImmutable::parse($openedSentAt)->getTimestamp(), CarbonImmutable::parse((string) $row->last_sent_at)->getTimestamp(), 'the recovery Telegram accepted must be counted as sent');
+    }
+
+    public function test_ac2_rule_that_fires_again_during_a_partial_recovery_starts_a_fresh_policy_episode(): void
+    {
+        $this->setSuccessRateTier('critical');
+        $policyService = app(NotificationPolicyService::class);
+        $policy = $policyService->get('crawl.success_rate_low');
+        self::assertNotNull($policy);
+        $policyService->save('crawl.success_rate_low', [...$policy, 'cooldown_minutes' => 0], null);
+        $channel = new class implements AlertChannel {
+            public function send(string $subject, string $body, array $context = []): bool
+            {
+                return ($context['alert_state'] ?? '') !== 'resolved';
+            }
+        };
+        $this->bindChannels(['telegram' => $channel]);
+        $this->useSnapshot($this->snapshot(100, 80));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+        $firstSeen = CarbonImmutable::parse((string) DB::table('notification_policy_events')->where('notification_key', 'crawl.success_rate_low')->value('first_seen_at'));
+
+        $this->travel(31)->minutes();
+        $this->useSnapshot($this->snapshot(100, 90));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        $this->travel(31)->minutes();
+        $this->useSnapshot($this->snapshot(100, 80));
+        $this->artisan('alerts:evaluate')->assertSuccessful();
+
+        $row = DB::table('notification_policy_events')->where('notification_key', 'crawl.success_rate_low')->first();
+        self::assertNotNull($row);
+        self::assertNull($row->resolved_at);
+        self::assertGreaterThan($firstSeen->getTimestamp(), CarbonImmutable::parse((string) $row->first_seen_at)->getTimestamp(), 'the new episode must start its own escalation interval');
+    }
+
     private function setSuccessRateTier(string $tier): void
     {
         $service = app(NotificationPolicyService::class);

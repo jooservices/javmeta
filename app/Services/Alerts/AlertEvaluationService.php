@@ -56,6 +56,7 @@ final class AlertEvaluationService
         foreach ($firing as $rule => $condition) {
             $event = $active[$rule] ?? null;
             if (! is_array($event)) {
+                $this->supersedePendingRecoveries($rule);
                 $event = $this->repository->createEvent([
                     'rule' => $rule,
                     'severity' => $condition['severity'],
@@ -257,6 +258,25 @@ final class AlertEvaluationService
             $attributes['recovery_completed_at'] = now();
         }
         $this->persistEvent($event, $attributes);
+    }
+
+    /**
+     * A rule that fires again ends the unfinished recovery of its previous episode before the new episode is opened,
+     * so the policy cause of the old episode is finalized and the new one starts its own escalation interval.
+     */
+    private function supersedePendingRecoveries(string $rule): void
+    {
+        $templateKey = $this->messages->templateKey($rule);
+        foreach ($this->repository->pendingRecoveries() as $pending) {
+            if ((string) $pending['rule'] !== $rule) {
+                continue;
+            }
+
+            $this->persistEvent($pending, ['recovery_completed_at' => now()]);
+            if ($templateKey !== null) {
+                app(\App\Services\Notifications\NotificationPolicyDispatcher::class)->resolveCause($templateKey, $rule);
+            }
+        }
     }
 
     private function retryPendingRecoveries(): void
