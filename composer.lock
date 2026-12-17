@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "e39c3a60b892b71d603bda5a198cd136",
+    "content-hash": "0b1ad4b0757d921605997d691a301c6c",
     "packages": [
         {
             "name": "brick/math",
@@ -1257,32 +1257,31 @@
         },
         {
             "name": "jooservices/dto",
-            "version": "v3.2.0",
+            "version": "v4.0.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/jooservices/dto.git",
-                "reference": "8234d19a69479cd03a69c6213483bf3fd3a8e23e"
+                "reference": "69471edd73e14fa12e0ec548733ee83cf366c515"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/jooservices/dto/zipball/8234d19a69479cd03a69c6213483bf3fd3a8e23e",
-                "reference": "8234d19a69479cd03a69c6213483bf3fd3a8e23e",
+                "url": "https://api.github.com/repos/jooservices/dto/zipball/69471edd73e14fa12e0ec548733ee83cf366c515",
+                "reference": "69471edd73e14fa12e0ec548733ee83cf366c515",
                 "shasum": ""
             },
             "require": {
                 "ext-dom": "*",
                 "ext-libxml": "*",
+                "ext-mbstring": "*",
                 "php": ">=8.5",
                 "psr/http-message": "^2.0"
             },
             "require-dev": {
-                "captainhook/captainhook": "^5.23",
-                "captainhook/plugin-composer": "^5.3",
                 "fakerphp/faker": "^1.24",
                 "friendsofphp/php-cs-fixer": "^3.65",
                 "laravel/pint": "^1.18",
                 "phpbench/phpbench": "^1.6",
-                "phpmd/phpmd": "^2.15",
+                "phpmd/phpmd": "^3.0",
                 "phpstan/phpstan": "^2.0",
                 "phpstan/phpstan-phpunit": "^2.0",
                 "phpstan/phpstan-strict-rules": "^2.0",
@@ -1322,8 +1321,8 @@
                 "issues": "https://github.com/jooservices/dto/issues",
                 "source": "https://github.com/jooservices/dto"
             },
-            "time": "2026-08-28T20:44:12+00:00",
-            "published-time": "2026-08-28T21:03:49+00:00"
+            "time": "2026-11-28T19:44:15+00:00",
+            "published-time": "2026-11-29T15:50:40+00:00"
         },
         {
             "name": "jooservices/exceptions",
@@ -1557,20 +1556,20 @@
         },
         {
             "name": "jooservices/laravel-logging",
-            "version": "v4.0.0",
+            "version": "v4.1.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/jooservices/laravel-logging.git",
-                "reference": "3b4131d4e19c02267a6c56cf2f7f065226ed3416"
+                "reference": "880d881303537bef0e23f5be27104edfa7bea461"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/jooservices/laravel-logging/zipball/3b4131d4e19c02267a6c56cf2f7f065226ed3416",
-                "reference": "3b4131d4e19c02267a6c56cf2f7f065226ed3416",
+                "url": "https://api.github.com/repos/jooservices/laravel-logging/zipball/880d881303537bef0e23f5be27104edfa7bea461",
+                "reference": "880d881303537bef0e23f5be27104edfa7bea461",
                 "shasum": ""
             },
             "require": {
-                "jooservices/dto": "^3.0",
+                "jooservices/dto": "^3.0 || ^4.0",
                 "jooservices/laravel-repository": "^4.0",
                 "laravel/framework": "^12.0|^13.0",
                 "mongodb/laravel-mongodb": "^5.7",
@@ -1585,12 +1584,12 @@
                 "laravel/pint": "^1.18",
                 "mockery/mockery": "^1.6",
                 "orchestra/testbench": "^10.0|^11.0",
-                "phpmd/phpmd": "^2.15",
+                "phpmd/phpmd": "^3.0",
                 "phpstan/phpstan": "^2.0",
                 "phpstan/phpstan-phpunit": "^2.0",
                 "phpstan/phpstan-strict-rules": "^2.0",
-                "phpunit/phpunit": "^11.5",
-                "squizlabs/php_codesniffer": "^3.8"
+                "phpunit/phpunit": "^11.5 || ^13.0",
+                "squizlabs/php_codesniffer": "^3.8 || ^4.0"
             },
             "type": "library",
             "extra": {
@@ -1638,21 +1637,21 @@
                 "issues": "https://github.com/jooservices/laravel-logging/issues",
                 "source": "https://github.com/jooservices/laravel-logging"
             },
-            "time": "2026-09-06T06:07:15+00:00",
-            "published-time": "2026-09-11T17:17:47+00:00"
+            "time": "2026-12-17T01:41:03+00:00",
+            "published-time": "2026-12-17T01:41:17+00:00"
         },
         {
             "name": "jooservices/laravel-notifications",
-            "version": "v1.0.1",
+            "version": "v1.1.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/jooservices/laravel-notifications.git",
-                "reference": "0bb52265c6209f3ccff4689e66ce7916b6141f3e"
+                "reference": "c90fc2398c70e07afe00d547ee15c24309136220"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/jooservices/laravel-notifications/zipball/0bb52265c6209f3ccff4689e66ce7916b6141f3e",
-                "reference": "0bb52265c6209f3ccff4689e66ce7916b6141f3e",
+                "url": "https://api.github.com/repos/jooservices/laravel-notifications/zipball/c90fc2398c70e07afe00d547ee15c24309136220",
+                "reference": "c90fc2398c70e07afe00d547ee15c24309136220",
                 "shasum": ""
             },
             "require": {
@@ -1660,7 +1659,7 @@
                 "illuminate/mail": "^12.0|^13.0",
                 "illuminate/support": "^12.0|^13.0",
                 "jooservices/client": "^4.0",
-                "jooservices/dto": "^3.2",
+                "jooservices/dto": "^3.2 || ^4.0",
                 "jooservices/exceptions": "^4.0",
                 "php": "^8.5"
             },
@@ -1671,7 +1670,7 @@
                 "friendsofphp/php-cs-fixer": "^3.65",
                 "laravel/pint": "^1.27",
                 "orchestra/testbench": "^10.0|^11.0",
-                "phpmd/phpmd": "^2.15",
+                "phpmd/phpmd": "^2.15 || ^3.0",
                 "phpstan/phpstan": "^2.1",
                 "phpstan/phpstan-phpunit": "^2.0",
                 "phpstan/phpstan-strict-rules": "^2.0",
@@ -1722,8 +1721,8 @@
                 "issues": "https://github.com/jooservices/laravel-notifications/issues",
                 "source": "https://github.com/jooservices/laravel-notifications"
             },
-            "time": "2026-09-19T01:56:25+00:00",
-            "published-time": "2026-09-19T01:56:39+00:00"
+            "time": "2026-12-17T01:33:40+00:00",
+            "published-time": "2026-12-17T01:33:55+00:00"
         },
         {
             "name": "jooservices/laravel-repository",
@@ -13147,8 +13146,8 @@
     "prefer-lowest": false,
     "platform": {
         "php": "^8.5",
-        "ext-redis": "^6.3",
-        "ext-mbstring": "*"
+        "ext-mbstring": "*",
+        "ext-redis": "^6.3"
     },
     "platform-dev": {},
     "plugin-api-version": "2.11.0"
