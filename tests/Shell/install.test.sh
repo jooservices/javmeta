@@ -29,14 +29,44 @@ fi
 if [[ "${0##*/}" == php && "$*" == *random_bytes* ]]; then echo generated-private-key; fi
 if [[ "${0##*/}" == php && ( "$*" == *rawurlencode* || "$*" == *mongo-uri.php* ) ]]; then echo mongodb://fixture.invalid/fixture; fi
 if [[ "${0##*/}" == php && "$*" == *operations:make-super-admin* ]]; then echo private-owner-password; fi
-if [[ "${0##*/}" == id && "$*" == '-un' ]]; then echo fixture-user; exit 0; fi
+if [[ "${0##*/}" == id && "$*" == '-un' ]]; then
+  if [[ "${SERVICE_CONTEXT:-0}" == 1 ]]; then echo "$SERVICE_USER"
+  elif [[ "${OPERATOR_CONTEXT:-0}" == 1 ]]; then echo fixture-operator
+  else echo fixture-user; fi
+  exit 0
+fi
 if [[ "${0##*/}" == php && "$*" == *staging:readiness* ]]; then echo 'Staging is READY'; fi
 if [[ "${0##*/}" == php && "$*" == *readiness.php* && "${FAIL_STEP:-}" == horizon ]]; then exit 1; fi
 if [[ "${0##*/}" == php && "$*" == *readiness.php* && "$*" == *' 1' && "${FAIL_STEP:-}" == scheduler ]]; then exit 1; fi
 if [[ "${0##*/}" == php && "$*" == *migrate* && "${FAIL_STEP:-}" == migrate ]]; then exit 1; fi
 if [[ "${0##*/}" == php && "$*" == *staging:readiness* && "${FAIL_STEP:-}" == readiness ]]; then exit 1; fi
-if [[ "${0##*/}" == sudo && "${FAIL_STEP:-}" == restart && "$*" == *restart* ]]; then exit 1; fi
-if [[ "${0##*/}" == sudo && "${FAIL_STEP:-}" == privileges && "$*" == *' -l '* ]]; then exit 1; fi
+if [[ "${0##*/}" == sudo ]]; then
+  if [[ "${EXECUTE_HANDOFF:-0}" == 1 && " $* " == *' -u '* ]]; then
+    while (( $# )); do
+      [[ "$1" == -- ]] && { shift; break; }
+      shift
+    done
+    SERVICE_CONTEXT=1 "$@"
+    exit $?
+  fi
+  if [[ "${VALIDATE_SUDOERS:-0}" == 1 && " $* " == *' -l '* ]]; then
+    sudo_args=("$@")
+    while (( ${#sudo_args[@]} )) && [[ "${sudo_args[0]}" != -l ]]; do sudo_args=("${sudo_args[@]:1}"); done
+    sudo_args=("${sudo_args[@]:1}")
+    requested="${sudo_args[*]}"
+    rendered="$(bash "$SUDOERS_RENDERER" --print)"
+    grant="$SERVICE_USER ALL=(root) NOPASSWD: $requested"
+    if grep -Fqx "$grant" <<< "$rendered"; then
+      printf 'sudoers-allowed %s\n' "$requested" >> "$CALLS"
+    else
+      printf 'sudoers-denied %s\n' "$requested" >> "$CALLS"
+      printf 'AC2: privilege check requested a command missing from rendered sudoers: %s\n' "$requested" >&2
+      exit 1
+    fi
+  fi
+  if [[ "${FAIL_STEP:-}" == restart && "$*" == *restart* ]]; then exit 1; fi
+  if [[ "${FAIL_STEP:-}" == privileges && "$*" == *' -l '* ]]; then exit 1; fi
+fi
 if [[ "${0##*/}" == curl && "${FAIL_STEP:-}" == readiness ]]; then exit 1; fi
 if [[ "${0##*/}" == npm && "${FAIL_STEP:-}" == ui ]]; then exit 1; fi
 if [[ "${0##*/}" == php && "${FAIL_STEP:-}" == import && "$*" == *settings:import-env* ]]; then exit 1; fi
@@ -46,6 +76,7 @@ STUB
 chmod +x "$fixture/bin/stub"
 for tool in php composer node npm sudo pg_restore psql curl id; do ln -s stub "$fixture/bin/$tool"; done
 export PATH="$fixture/bin:$PATH"
+export SUDOERS_RENDERER="$root/deploy/production/node/install-sudoers.sh"
 git init -q -b candidate "$fixture/repo"
 git -C "$fixture/repo" config user.name test
 git -C "$fixture/repo" config user.email test@example.test
@@ -65,6 +96,108 @@ jq --arg repo "$fixture/repo" --arg target "$fixture/node" --arg user "$(id -un 
 chmod 600 "$fixture/answers.json"
 rm -f "$CALLS"
 printf backup > "$fixture/node.dump"
+
+# AC2: every privilege probe must be present in the service user's rendered sudoers.
+test_ac2_privilege_check_matches_rendered_sudoers() {
+  cat > "$fixture/ac2-check.sh" <<'CHECK'
+root="$TEST_REPO_ROOT"
+source "$root/deploy/lib/install.sh"
+no_systemd=0
+start_scheduler=1
+declare -A answers=()
+answers[SERVICE_USER]="$SERVICE_USER"
+answers[NODE_ROLE]="$NODE_ROLE"
+answers[UNIT_PREFIX]="$UNIT_PREFIX"
+answers[EXPORTER_UNIT]="$EXPORTER_UNIT"
+answers[NGINX_UNIT]="$NGINX_UNIT"
+answers[FPM_UNIT]="$FPM_UNIT"
+role_units
+check_service_privileges
+CHECK
+  : > "$CALLS"
+  if ! TEST_REPO_ROOT="$root" VALIDATE_SUDOERS=1 \
+    SERVICE_USER="$(jq -r '.SERVICE_USER' "$fixture/answers.json")" \
+    NODE_ROLE="$(jq -r '.NODE_ROLE' "$fixture/answers.json")" \
+    UNIT_PREFIX="$(jq -r '.UNIT_PREFIX' "$fixture/answers.json")" \
+    EXPORTER_UNIT="$(jq -r '.EXPORTER_UNIT' "$fixture/answers.json")" \
+    NGINX_UNIT="$(jq -r '.NGINX_UNIT' "$fixture/answers.json")" \
+    FPM_UNIT="$(jq -r '.FPM_UNIT' "$fixture/answers.json")" \
+    bash "$fixture/ac2-check.sh" > "$fixture/log" 2>&1; then
+    cat "$fixture/log" >&2
+    fail 'AC2: privilege check requested a command missing from rendered sudoers'
+  fi
+  check_count="$(grep -c '^sudo -n -l ' "$CALLS" || true)"
+  allowed_count="$(grep -c '^sudoers-allowed ' "$CALLS" || true)"
+  [[ "$check_count" -gt 0 && "$allowed_count" == "$check_count" ]] || fail 'AC2: not every privilege check matched a rendered sudoers command'
+  ! grep -q '^sudoers-denied ' "$CALLS" || fail 'AC2: a privilege check was not allowed by rendered sudoers'
+}
+
+# AC1: the operator refreshes matching units before hand-off, then the service account restarts them.
+test_ac1_apply_refreshes_as_operator_and_restarts_units() {
+  local target="$fixture/operator-node" prefix exporter fpm nginx refresh_line handoff_line
+  jq --arg target "$target" \
+    '.TARGET_DIR=$target | .BACKUP_FILE=($target+".dump") | .SERVICE_USER="svc-other"' \
+    "$fixture/answers.json" > "$fixture/operator-answers.json"
+  chmod 600 "$fixture/operator-answers.json"
+  printf backup > "$target.dump"
+  prefix="$(jq -r '.UNIT_PREFIX' "$fixture/operator-answers.json")"
+  exporter="$(jq -r '.EXPORTER_UNIT' "$fixture/operator-answers.json")"
+  fpm="$(jq -r '.FPM_UNIT' "$fixture/operator-answers.json")"
+  nginx="$(jq -r '.NGINX_UNIT' "$fixture/operator-answers.json")"
+  : > "$CALLS"
+  if ! OPERATOR_CONTEXT=1 EXECUTE_HANDOFF=1 VALIDATE_SUDOERS=1 \
+    bash "$script" --non-interactive --config "$fixture/operator-answers.json" \
+      --skip-os-install --ref v-test --start-scheduler --apply > "$fixture/log" 2>&1; then
+    cat "$fixture/log" >&2
+    fail 'AC1: systemd apply did not pass privilege checks and complete'
+  fi
+  refresh_line="$(grep -n 'refresh-units.sh' "$CALLS" | grep -v ' -n -l ' | head -1 | cut -d: -f1 || true)"
+  handoff_line="$(grep -n 'sudo .* -u svc-other -- bash ' "$CALLS" | head -1 | cut -d: -f1 || true)"
+  [[ -n "$refresh_line" && -n "$handoff_line" ]] || fail 'AC1: refresh or service-account hand-off was omitted'
+  (( refresh_line < handoff_line )) || fail 'AC1: systemd units were not refreshed before the service-account hand-off'
+  grep -q '^sudoers-allowed /usr/bin/systemctl restart ' "$CALLS" || fail 'AC1: service-account privilege check did not pass'
+  for unit in "$prefix-embedder" "$prefix-horizon" "$exporter" "$fpm" "$nginx"; do
+    grep -Fqx "sudo -n /usr/bin/systemctl restart $unit" "$CALLS" || fail "AC1: systemctl did not restart $unit"
+  done
+  grep -Fqx "sudo -n /usr/bin/systemctl start $prefix-scheduler" "$CALLS" || fail 'AC1: requested scheduler was not started'
+  ! grep -q '^sudo -n -l bash .*refresh-units.sh$' "$CALLS" || fail 'AC1: privilege check still requested refresh-units.sh'
+}
+
+# AC1: a deployment that holds the target lock keeps its unit files; a second one is rejected before any refresh.
+test_ac1_refresh_is_rejected_while_another_deployment_holds_the_lock() {
+  local target="$fixture/locked-node" holder
+  jq --arg target "$target" \
+    '.TARGET_DIR=$target | .BACKUP_FILE=($target+".dump") | .SERVICE_USER="svc-other"' \
+    "$fixture/answers.json" > "$fixture/locked-answers.json"
+  chmod 600 "$fixture/locked-answers.json"
+  printf backup > "$target.dump"
+  mkdir -p "$target/shared"
+  : > "$target/shared/deploy.lock"
+  flock -n "$target/shared/deploy.lock" sleep 30 &
+  holder=$!
+  sleep 1
+  : > "$CALLS"
+  if OPERATOR_CONTEXT=1 EXECUTE_HANDOFF=1 VALIDATE_SUDOERS=1 \
+    bash "$script" --non-interactive --config "$fixture/locked-answers.json" \
+      --skip-os-install --ref v-test --start-scheduler --apply > "$fixture/locked-log" 2>&1; then
+    kill "$holder" 2>/dev/null || true
+    fail 'AC1: a second deployment was accepted while the first held the lock'
+  fi
+  kill "$holder" 2>/dev/null || true
+  wait "$holder" 2>/dev/null || true
+  grep -q 'Another deployment is in progress' "$fixture/locked-log" || fail 'AC1: the rejection did not name the running deployment'
+  ! grep -q 'refresh-units.sh' "$CALLS" || fail 'AC1: units were refreshed while another deployment held the lock'
+}
+
+case "${INSTALL_TEST_ONLY:-all}" in
+  AC1) test_ac1_apply_refreshes_as_operator_and_restarts_units; echo 'OK (AC1 systemd apply smoke)'; exit ;;
+  AC2) test_ac2_privilege_check_matches_rendered_sudoers; echo 'OK (AC2 privilege contract)'; exit ;;
+  all) test_ac1_apply_refreshes_as_operator_and_restarts_units; test_ac1_refresh_is_rejected_while_another_deployment_holds_the_lock; test_ac2_privilege_check_matches_rendered_sudoers ;;
+  *) fail 'INSTALL_TEST_ONLY must be AC1 or AC2' ;;
+esac
+
+rm -f "$CALLS"
+
 for ref in candidate v-test "$sha"; do
   bash "$script" --non-interactive --config "$fixture/answers.json" --ref "$ref" > "$fixture/log" 2>&1
   grep -q 'DRY RUN' "$fixture/log" || fail 'missing dry run plan'
@@ -106,10 +239,10 @@ grep -q 'artisan health:startup --role=web' "$CALLS" || fail 'primary startup he
 ! grep -q 'render-smoke' "$CALLS" || fail 'installer still runs the render smoke of the removed legacy UI'
 grep -q 'artisan health:startup --role=worker' "$CALLS" || fail 'primary startup health omitted worker role'
 startup_line="$(grep -n 'health:startup --role=web' "$CALLS" | head -1 | cut -d: -f1)"
-refresh_line="$(grep -n 'refresh-units.sh' "$CALLS" | grep -v ' -n -l ' | head -1 | cut -d: -f1)"
 stop_line="$(grep -n '/usr/bin/systemctl stop' "$CALLS" | head -1 | cut -d: -f1)"
-[[ -n "$refresh_line" && -n "$stop_line" ]] || fail 'deploy omitted systemd unit refresh or quiesce'
-(( startup_line < refresh_line && refresh_line < stop_line )) || fail 'unit refresh must follow staged health and precede unit stops'
+[[ -n "$stop_line" ]] || fail 'deploy omitted systemd unit quiesce'
+(( startup_line < stop_line )) || fail 'units were stopped before staged startup health passed'
+! grep -q 'refresh-units.sh' "$CALLS" || fail 'service account attempted to refresh systemd units'
 [[ "$(stat -c '%a' "$fixture/node/shared/.env")" == 640 ]] || fail 'unsafe env mode'
 grep -q "^SENTRY_RELEASE=\"$sha\"$" "$fixture/node/shared/.env" || fail 'deployed commit missing from SENTRY_RELEASE'
 ! grep -q '^JAVMETA_UI_LOGIN_REQUIRED=' "$fixture/node/shared/.env" || fail 'database-backed UI login setting leaked into env'
@@ -258,4 +391,4 @@ grep -q 'needs --target and --service-user' "$fixture/log" || fail 'missing pari
 printf '{"SERVICE_USER":"fixture-user"}' > "$fixture/partial.json"; chmod 600 "$fixture/partial.json"
 set +e; report="$(TARGET_DIR="$fixture/no-such-node" bash "$script" --validate-only --config "$fixture/partial.json" --role worker 2>&1)"; parity_code=$?; set -e
 if [[ "$parity_code" != 1 ]] || ! grep -q 'dir.target' <<< "$report"; then fail 'the environment target was replaced by an absent config key'; fi
-echo 'OK (43 install wizard scenarios)'
+echo 'OK (43 install wizard scenarios; AC1 and AC2 passed)'
