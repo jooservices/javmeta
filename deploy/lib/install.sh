@@ -278,17 +278,28 @@ refresh_systemd_units() {
     fi
   )
 }
+# The operator refreshes the unit files only while no deployment holds the target's lock, so a rejected
+# concurrent deployment cannot change the units an active one will restart. The lock is opened read-only
+# (flock needs no write access) and released before the hand-off, where the service account takes it itself.
+refresh_units_under_deploy_lock() {
+  local lock="${answers[TARGET_DIR]}/shared/deploy.lock"
+  if [[ -r "$lock" ]]; then
+    exec 8<"$lock"
+    flock -n 8 || { exec 8<&-; die 'Another deployment is in progress.'; }
+  fi
+  step 'Refresh systemd units' refresh_systemd_units apply
+  exec 8<&-
+}
 check_service_privileges() {
   (( ! no_systemd )) || return 0
   local unit action missing=()
-  # Fail before anything is changed: a missing grant otherwise stops the deploy halfway and rolls it back.
+  # Fail before the service account changes the release or stops units.
   for unit in ${answers[RESTART_UNITS]} ${answers[START_UNITS]}; do
     for action in restart enable is-active; do
       sudo -n -l /usr/bin/systemctl "$action" "$unit" >/dev/null 2>&1 || missing+=("systemctl $action $unit")
     done
   done
-  sudo -n -l bash "$root/deploy/production/node/refresh-units.sh" >/dev/null 2>&1 || missing+=("bash $root/deploy/production/node/refresh-units.sh")
-  (( ${#missing[@]} == 0 )) || die "${answers[SERVICE_USER]} may not run ${#missing[@]} privileged command(s), for example: ${missing[0]}. Re-run as an operator with sudo and without --skip-os-install on a first install so the sudoers is written, or use --no-systemd --no-start and refresh the units by hand."
+  (( ${#missing[@]} == 0 )) || die "${answers[SERVICE_USER]} may not run ${#missing[@]} privileged command(s), for example: ${missing[0]}. Re-run as an operator with sudo to install the service account's systemd grants, or use --no-systemd --no-start."
 }
 install_service_sudoers() {
   local key
@@ -408,7 +419,6 @@ apply_release() {
   if [[ "${answers[NODE_ROLE]}" == worker ]]; then
     step 'Verify primary imported worker settings' php artisan settings:assert-worker-bootstrap
   fi
-  step 'Refresh systemd units' refresh_systemd_units apply
   quiesced=0
   if (( ! no_start )); then quiesced=1; step 'Quiesce scheduler and workers' unit_action stop "${answers[STOP_UNITS]}"; fi
   step 'Promote verified private environment' promote_env
@@ -555,6 +565,7 @@ install_main() {
   # account's sudoers: that file was written only by the package installer, so the apply failed halfway.
   if (( ! ${answers[INSTALL_NODE]:-0} )) && [[ "$(id -un 2>/dev/null || id -u)" != "${answers[SERVICE_USER]}" ]] && (( ! no_systemd )); then
     install_service_sudoers
+    refresh_units_under_deploy_lock
   fi
   if [[ "$(id -un 2>/dev/null || id -u)" != "${answers[SERVICE_USER]}" && "$(id -u)" != "${answers[SERVICE_USER]}" ]]; then
     local preserved='' handoff=()

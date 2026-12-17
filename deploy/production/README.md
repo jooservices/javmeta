@@ -84,6 +84,11 @@ clones/fetches the exact selected ref, and checks out a detached commit into
 names come from `CI_CHECKS`; enable with `--ci-check 'Job A,Job B'` and
 `CI_REPOSITORY`. `--skip-ci-check` skips this optional gate.
 
+When systemd is managed, the operator refreshes the node's unit files before
+handing the release work to the service account. That account's privilege check
+covers the complete per-unit `systemctl` commands granted by the generated
+sudoers file.
+
 It then links shared env/storage, runs Composer `--no-dev
 --classmap-authoritative` and UI render smoke, then checks `health:startup` on
 the staged release before stopping any existing role units. After that gate
@@ -188,8 +193,8 @@ Running the wizard on a node that already has a `shared/.env`:
 
 - The existing env is read line by line at the first `=`, so a value that ends in `=` (the base64 padding of `APP_KEY`) is kept exactly.
 - An optional service whose settings are already in the env (Sentry, Telegram, the legacy tokens, Ollama, the embedder) stays enabled, so its settings are kept or imported into the database. An answers file or `SERVICE_<NAME>_ENABLED=0` that names the service decides otherwise.
-- With `--skip-os-install` (or `INSTALL_NODE=0`) the service account's sudoers is still written, by `node/install-sudoers.sh`, in the operator's privileged phase before the hand-off. The file allows only complete `systemctl` commands on this node's own units.
-- Before anything is changed the service account's privileges are checked (`sudo -n -l`). When a grant is missing the wizard stops with the first command it may not run. The unit refresh (`refresh-units.sh`) is still run through `sudo` by the service account; until its grant is decided (see `docs/03-operations/bug-hunt/ops.md`, BH-ops-010) a hand-built node deploys with `--no-systemd --no-start --apply` and the units are refreshed by the operator.
+- With `--skip-os-install` (or `INSTALL_NODE=0`) the operator writes the service account's sudoers and refreshes unit files before handing off. The sudoers allows only complete `systemctl` commands on this node's own units.
+- Before release changes, the service account's privileges are checked (`sudo -n -l`) against the systemctl actions the deploy will use. When a grant is missing the wizard stops with the first command it may not run.
 
 ## Parity validation
 
@@ -241,4 +246,4 @@ Exit codes: `0` every host deployed, `1` a release step or a gate failed (the ho
 
 `fleet.sh rollback --fleet FILE --host NAME... [--apply]` returns the named hosts to the release recorded before their last deploy (always explicit hosts; a plan without `--apply`). `fleet.sh status --fleet FILE [--host NAME]... [--json]` reads the current and the recorded earlier release of each host without changing anything.
 
-Until the sudo grant of `refresh-units.sh` is decided (BH-ops-010), a host whose service account cannot refresh its units is not ready for an unattended rollout: with `--no-systemd --no-start` the installer switches `current` but starts nothing, so the gates would test the old processes. Refresh and restart such a host by hand (or leave it out of the fleet deploy) until the grant exists.
+For a systemd-managed install, run the installer from an operator account so it can refresh units before handing off to the service account. `--no-systemd --no-start` leaves unit refresh and restart actions to the operator.
