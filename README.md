@@ -8,7 +8,7 @@ Status: Beta — v0.1.0-beta
 
 ## Definition of Done
 
-- **Crawl all sites:** `make crawl ACTION=tick` → `make crawl ACTION=dispatch` (worker in compose). 53 sources in `config/javmeta_sources.php` — **movies, performers, and galleries** by capability.
+- **Crawl all sites:** `make crawl ACTION=tick` → `make crawl ACTION=dispatch` (worker in compose). 91 sources in `config/javmeta_sources.php` — **movies, performers, and galleries** by capability.
 - **Query API:** `GET /api/v1/movies/{code}` · `GET /api/v1/movies?q=…` · `GET /api/v1/performers` (aliases `/movies`). API key via admin.
 - **MCP for AI:** stdio and HTTP expose `lookup_movies`, `get_movie`, `search`, `lookup_performers`, `get_counts`, `crawl_status`, `system_status`, `get_performer`, `get_catalog`, `suggest`, `get_related_movies`, and `get_release_calendar`. See the [MCP guide](docs/03-operations/mcp.md) for inputs and examples.
 - **Docker + durable DB:** Postgres / Mongo / ES bind-mounted under `./data/*` (survive container drop; avoid `down -v`).
@@ -35,6 +35,44 @@ Status: Beta — v0.1.0-beta
 | `tokuma` | listing+detail | cast from movie | — | movie |
 | `venus` | listing+detail | cast from movie | — | movie |
 | `yuira` | listing+detail | cast from movie | — | movie |
+| `asagei` | — | — | listing+gallery | gallery |
+| `avactress` | — | listing+detail | — | performer |
+| `befreebe` | listing+detail | cast from movie | — | movie |
+| `bi` | listing+detail | cast from movie | — | movie |
+| `bibian` | listing+detail | cast from movie | — | movie |
+| `bomb` | — | — | listing+gallery | gallery |
+| `dahlia` | listing+detail | cast from movie | — | movie |
+| `dandy` | listing+detail | cast from movie | — | movie |
+| `deeps` | listing+detail | cast from movie | — | movie |
+| `ebody` | listing+detail | cast from movie | — | movie |
+| `falenogroup` | listing+detail | cast from movie | — | movie |
+| `gravurech` | — | — | listing+gallery | gallery |
+| `hajimekikaku` | listing+detail | cast from movie | — | movie |
+| `hhh` | listing+detail | cast from movie | — | movie |
+| `honnaka` | listing+detail | cast from movie | — | movie |
+| `indies` | listing+detail | cast from movie | — | movie |
+| `jav321` | listing+detail | cast from movie | — | movie |
+| `javmenu` | listing+detail | cast from movie | — | movie |
+| `kirakira` | listing+detail | cast from movie | — | movie |
+| `materiall` | listing+detail | cast from movie | — | movie |
+| `mgstage` | listing+detail | cast from movie | — | movie |
+| `miman` | listing+detail | cast from movie | — | movie |
+| `mko` | listing+detail | cast from movie | — | movie |
+| `muku` | listing+detail | cast from movie | — | movie |
+| `mvg` | listing+detail | cast from movie | — | movie |
+| `nanpajapan` | listing+detail | cast from movie | — | movie |
+| `next11` | listing+detail | cast from movie | — | movie |
+| `opera` | listing+detail | cast from movie | — | movie |
+| `oppai` | listing+detail | cast from movie | — | movie |
+| `plum` | listing+detail | cast from movie | — | movie |
+| `rocket` | listing+detail | cast from movie | — | movie |
+| `rookie` | listing+detail | cast from movie | — | movie |
+| `smartflash` | — | — | listing+gallery | gallery |
+| `tameikegoro` | listing+detail | cast from movie | — | movie |
+| `tosatsu` | listing+detail | cast from movie | — | movie |
+| `vav` | listing+detail | cast from movie | — | movie |
+| `wanz` | listing+detail | cast from movie | — | movie |
+| `wpb` | — | — | listing+gallery | gallery |
 | `caribbeancompr` | listing+detail | cast from movie | — | movie |
 | `dasdas` | listing+detail | cast from movie | — | movie |
 | `fitch` | listing+detail | cast from movie | — | movie |

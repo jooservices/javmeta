@@ -4,6 +4,16 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [1.4.1] - 2026-12-23
+
+### Added
+
+- 38 of the 40 CrawlerX 1.10.1 adapters that had no source entry are registered in `config/javmeta_sources.php` and start switched off; each is switched on with `crawler:source-toggle`. `mgstage` answers HTTP 403 to the production nodes and stays off. `commons` and `wikidata` are not registered, because the listing job cannot enqueue what their listings return (JOOXCR-755).
+
+### Database migrations
+
+None. Rolling back to v1.4.0 needs no schema change.
+
 ## [1.4.0] - 2026-12-12
 
 ### Changed
