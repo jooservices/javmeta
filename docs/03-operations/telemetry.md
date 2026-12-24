@@ -29,6 +29,16 @@ environment.
 | `javmeta_crawl_coverage_detail_done` | `source_slug` | Detail rows of the source that are done. |
 | `javmeta_crawl_coverage_last_new_item_age_seconds` | `source_slug` | Seconds since the source last stored a movie nobody had before (the source that stored a movie first owns it), looking back `queue.coverage_exhausted_after_days` days; `-1` means none in that span. |
 | `javmeta_crawl_coverage_exhausted` | `source_slug` | 1 when `crawler:coverage-report` calls the source exhausted, otherwise 0. |
+| `javmeta_catalog_source_records` | none | Records of all sources: a movie that five sources have counts five times. The unique movies are `javmeta_movies_total`. This and the rows below come from the stored result of the daily `crawler:catalog-coverage --refresh`, sent every ten minutes; an unknown figure has no point. See [catalogue coverage](catalog-coverage.md). |
+| `javmeta_catalog_expected_unique_estimate` | none | **Estimate**: unique movies once every source of known size is complete. |
+| `javmeta_catalog_coverage_age_seconds` | none | Age of the stored result; above one day and a half the daily run is missing. |
+| `javmeta_source_catalog_size` | `source_slug` | Total the source states on its own listing. No point when it is unknown. |
+| `javmeta_source_catalog_size_known` | `source_slug` | 1 when that total was measured in the last 30 days, otherwise 0. |
+| `javmeta_source_catalog_discovered` | `source_slug` | Detail pages of the source found so far, in every queue status. |
+| `javmeta_source_catalog_stored` | `source_slug` | Movies stored from the source. |
+| `javmeta_source_catalog_enriched` | `source_slug` | Stored movies of the source at the top completeness tier. |
+| `javmeta_source_catalog_percent_complete` | `source_slug` | Stored divided by the catalogue size, in percent. |
+| `javmeta_source_catalog_days_to_complete` | `source_slug` | Missing records divided by the records gained per day over the last week. |
 | `javmeta_crawl_queue_claimed_age_seconds` | — | Age in seconds of the oldest claimed queue row; `-1` means none is claimed. |
 | `javmeta_crawl_dispatch_age_seconds` | — | Seconds since the feed pool last dispatched a crawl job; `-1` means no dispatch is recorded. |
 | `javmeta_crawl_dispatch_stale` | `severity` | 1 when due `pending` or `retry_pending` work has exceeded the warning or critical dispatch-age threshold; 0 otherwise. Future retry rows do not count as due. Thresholds come from database settings. |
