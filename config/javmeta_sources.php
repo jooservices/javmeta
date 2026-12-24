@@ -254,7 +254,7 @@ return [
             'gap_seconds_default' => 10,
             'gap_seconds_min' => 5,
             'gap_seconds_max' => 60,
-            'movie_listing_urls' => ['https://en.caribbeancom.com/eng/index2.htm'],
+            'movie_listing_urls' => ['https://en.caribbeancom.com/eng/index2.htm', 'https://en.caribbeancom.com/eng/listpages/all1.htm'],
             'normalize' => ['title_locale' => 'en'],
         ],
         'heyzo' => [
@@ -811,7 +811,7 @@ return [
             'gap_seconds_default' => 8,
             'gap_seconds_min' => 4,
             'gap_seconds_max' => 60,
-            'movie_listing_urls' => ['https://javmenu.com/censored'],
+            'movie_listing_urls' => ['https://javmenu.com/censored', 'https://javmenu.com/uncensored'],
         ],
         'kirakira' => [
             'name' => 'kira*kira',
