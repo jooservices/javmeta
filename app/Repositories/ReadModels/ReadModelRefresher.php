@@ -6,11 +6,11 @@ namespace App\Repositories\ReadModels;
 
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
-use Throwable;
 
 /**
  * Rebuilds rm_performers, rm_movies and rm_perf_attr from the normalised tables. Each table is built beside the live one and
  * swapped by name in one transaction, so a reader never sees an empty table and a failed rebuild keeps the previous data.
+ * The indexes are created after the rows are in: one bulk build costs far less than an update of every index per row.
  */
 final class ReadModelRefresher
 {
@@ -28,14 +28,21 @@ final class ReadModelRefresher
         }
 
         try {
-            $rows = ['rm_performers' => $this->rebuild('rm_performers', ReadModelQueries::PERFORMERS), 'rm_movies' => $this->rebuild('rm_movies', ReadModelQueries::MOVIES)];
-            $rows['rm_perf_attr'] = $this->rebuildPairs();
-            $this->fillSearchText();
-
-            return $rows;
+            // In this order: the movies read the names from rm_performers and the pairs read rm_movies.
+            return [
+                'rm_performers' => $this->rebuild('rm_performers', ReadModelQueries::PERFORMERS),
+                'rm_movies' => $this->rebuild('rm_movies', ReadModelQueries::MOVIES),
+                'rm_perf_attr' => $this->rebuild('rm_perf_attr', ReadModelQueries::PERFORMER_PAIRS),
+            ];
         } finally {
             DB::select('SELECT pg_advisory_unlock(?)', [self::LOCK_KEY]);
         }
+    }
+
+    /** Records that the tables, built earlier, still show the current catalogue. */
+    public function confirm(): void
+    {
+        DB::statement('UPDATE rm_refresh SET refreshed_at = now()');
     }
 
     private function rebuild(string $table, string $select): int
@@ -44,7 +51,19 @@ final class ReadModelRefresher
         $new = "{$table}_new";
         DB::unprepared("DROP TABLE IF EXISTS {$new}");
         DB::unprepared("CREATE TABLE {$new} (LIKE {$table} INCLUDING ALL)");
+        $indexes = $this->indexes($new);
+
+        foreach (array_keys($indexes) as $index) {
+            DB::unprepared("DROP INDEX {$index}");
+        }
+
         DB::unprepared("INSERT INTO {$new} {$select}");
+
+        foreach ($indexes as $definition) {
+            DB::unprepared($definition);
+        }
+
+        DB::unprepared("ANALYZE {$new}");
         $count = (int) DB::selectOne("SELECT count(*) AS n FROM {$new}")->n;
 
         DB::transaction(function () use ($table, $new): void {
@@ -61,33 +80,12 @@ final class ReadModelRefresher
         return $count;
     }
 
-    private function rebuildPairs(): int
+    /** @return array<string, string> the definition of every index that does not belong to a constraint, by name */
+    private function indexes(string $table): array
     {
-        $started = microtime(true);
+        $indexes = DB::select('SELECT i.indexrelid::regclass::text AS name, pg_get_indexdef(i.indexrelid) AS definition FROM pg_index i WHERE i.indrelid = ?::regclass AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = i.indexrelid)', [$table]);
 
-        try {
-            DB::transaction(static function (): void {
-                DB::unprepared('TRUNCATE rm_perf_attr');
-
-                foreach (ReadModelQueries::PERFORMER_PAIRS as $statement) {
-                    DB::unprepared($statement);
-                }
-            });
-        } catch (Throwable $exception) {
-            throw new RuntimeException('Rebuilding rm_perf_attr failed: ' . $exception->getMessage(), 0, $exception);
-        }
-
-        $count = (int) DB::selectOne('SELECT count(*) AS n FROM rm_perf_attr')->n;
-        $this->record('rm_perf_attr', $count, $started);
-
-        return $count;
-    }
-
-    /** Movies carry the names of their cast in the search text, so "Hatano Yui" finds her movies. */
-    private function fillSearchText(): void
-    {
-        DB::unprepared('UPDATE rm_movies m SET performer_names = x.names FROM (SELECT mv.id, string_agg(p.name_romaji, \' \' ORDER BY p.movie_count DESC) AS names FROM rm_movies mv, unnest(mv.performer_ids) pid JOIN rm_performers p ON p.id = pid GROUP BY mv.id) x WHERE x.id = m.id');
-        DB::unprepared("UPDATE rm_movies SET search_text = lower(concat_ws(' ', code, title_jp, title_en, maker, series, performer_names)) WHERE performer_names IS NOT NULL");
+        return array_map(strval(...), array_column($indexes, 'definition', 'name'));
     }
 
     private function record(string $table, int $rows, float $started): void

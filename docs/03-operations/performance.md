@@ -19,6 +19,27 @@ Facets are the medians of three runs. The facets without a filter and the catalo
 
 A filtered facet request still reads the table seven or eight times and is **above the 400 ms target**. The remaining cost is one read of a 333 MB table per value list plus unnesting the genres.
 
+### The refresh of the search tables
+
+One run of `xcrawler:read-models:refresh` on the same data, autovacuum off, measured one after the other:
+
+| | Before | After | Nothing changed |
+|---|---:|---:|---:|
+| Duration | 454 s | 143 s (93 s in a quieter run) | 0.7 s |
+| CPU time of PostgreSQL | 332 s | 166 s | 0.1 s |
+| WAL written | 6,528 MB | 871 MB | 9 KB |
+| `rm_movies` table and indexes | 722 MB and 441 MB | 327 MB and 180 MB | |
+
+- The names of the cast are part of the insert. They were added by two updates of the whole table, which wrote every row and every index entry again and left the table twice as large, so each later read of it cost twice as much. `rm_refresh.duration_ms` never included these updates.
+- The indexes are created after the rows are in, from the definitions of the live table (`LIKE ... INCLUDING ALL`), so an index added by a migration is kept.
+- `rm_perf_attr` is built beside the live table and swapped like the others. The former `TRUNCATE` made its readers wait for the whole rebuild.
+- Each new table is analysed before the swap; until now it had no planner statistics until autovacuum came by.
+- The refresh is skipped when no source table was written to since the last complete run. `ReadModelInputs` compares the row counters PostgreSQL keeps per table, so it costs one catalogue query. While the crawlers write, something always changed and the tables are rebuilt every 20 minutes. A rebuild also happens after 6 hours at the latest, after `cache:clear`, and with `--force`. A skipped run sets `rm_refresh.refreshed_at`, because the tables are confirmed as current.
+
+The work is done by the database server: the scheduler node only waits for it and warms the cached answers.
+
+**Proposal, not built: an incremental refresh.** Only a small part of the movies changes between two runs. The rows to rewrite are the movies with a newer `updated_at` or `crawled_at` plus those reached through a changed performer, alias or medium; they could be upserted into `rm_movies` and `rm_performers`, with a full rebuild once a night. It needs a reliable change marker for `movie_genres`, `movie_performers`, `movie_media` and merged performers first (a deleted row leaves none today), and the movie counts and cast names of every affected performer have to follow. A wrong marker leaves rows stale without an error, so it is a ticket of its own.
+
 ## JOOXCR-270 controlled HTTP baseline
 
 **Run status — 2026-11-11: invalid; no benchmark was run.** This run did not have authorization for staging activity or current evidence that staging and its host/database load were healthy and quiet. The latest Jira health observation is an HTTP 503 from 2026-10-28; it is historical, not current health evidence. No benchmark route requests were sent. For search, status, movie facets, and performer facets, warm and after-expiry p50/p95, route errors, and staging load are all **not measured**; the <400 ms target is **not assessed**. Earlier measurements below do not satisfy this baseline.

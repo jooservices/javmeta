@@ -13,8 +13,8 @@ use Throwable;
 final class ReadCache
 {
     /**
-     * Lifetime of an answer that the read-model refresh overwrites. It is far longer than the pause between two
-     * rebuilds, so an entry only expires when the refresh itself has stopped.
+     * Lifetime of an answer that the read-model refresh overwrites. It is longer than the longest pause between two
+     * rebuilds (ReadModelRefresh::MAX_AGE_SECONDS), so an entry only expires when the refresh itself has stopped.
      */
     public const UNTIL_REFRESH_SECONDS = 28_800;
 

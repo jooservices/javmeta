@@ -7,18 +7,23 @@ namespace App\Repositories\ReadModels;
 /** The SQL that builds the search tables of the UI API from the normalised catalogue tables. */
 final class ReadModelQueries
 {
-    /** One row per movie with genres, canonical performer ids, media counts and sources (grouped sub-selects, no per-row queries). */
+    /**
+     * One row per movie with genres, canonical performer ids, media counts and sources (grouped sub-selects, no per-row queries).
+     * The search text carries the names of the cast, the busiest first, so "Hatano Yui" finds her movies; they come from
+     * rm_performers, which is rebuilt first.
+     */
     public const MOVIES = <<<'SQL'
 WITH g AS (SELECT mg.movie_id, array_agg(DISTINCT gn.label_raw) a, array_agg(DISTINCT gn.label_normalized) k FROM movie_genres mg JOIN genres gn ON gn.id = mg.genre_id GROUP BY mg.movie_id),
      pf AS (SELECT mp.movie_id, array_agg(DISTINCT COALESCE(p.canonical_performer_id, p.id)) ids FROM movie_performers mp JOIN performers p ON p.id = mp.performer_id GROUP BY mp.movie_id),
+     cn AS (SELECT pf.movie_id, string_agg(p.name_romaji, ' ' ORDER BY p.movie_count DESC, p.id) names FROM pf, unnest(pf.ids) pid JOIN rm_performers p ON p.id = pid GROUP BY pf.movie_id),
      md AS (SELECT movie_id, count(*) FILTER (WHERE kind='magnet') dl, count(*) FILTER (WHERE kind='hls') hls, count(*) FILTER (WHERE kind='gallery') gal FROM movie_media GROUP BY movie_id),
      sr AS (SELECT movie_id, array_agg(DISTINCT site_slug) a FROM movie_sources GROUP BY movie_id)
 SELECT m.id, m.display_code, m.code_normalized, m.title_jp, m.title_en, m.release_date, EXTRACT(year FROM m.release_date)::int, m.runtime_minutes, m.censored,
        m.maker, m.label, m.series, m.community_score, m.completeness_tier, m.cover_url, m.cover_thumb_url, m.crawled_at, m.first_seen_at, m.updated_at,
-       COALESCE(m.needs_review,false), (m.delisted_at IS NOT NULL), COALESCE(g.a,'{}'), COALESCE(pf.ids,'{}'), NULL,
+       COALESCE(m.needs_review,false), (m.delisted_at IS NOT NULL), COALESCE(g.a,'{}'), COALESCE(pf.ids,'{}'), cn.names,
        COALESCE(md.dl,0), COALESCE(md.hls,0), COALESCE(md.gal,0), COALESCE(sr.a,'{}'),
-       lower(concat_ws(' ', m.display_code, m.title_jp, m.title_en, m.maker, m.series)), COALESCE(g.k,'{}')
-FROM movies m LEFT JOIN g ON g.movie_id=m.id LEFT JOIN pf ON pf.movie_id=m.id LEFT JOIN md ON md.movie_id=m.id LEFT JOIN sr ON sr.movie_id=m.id
+       lower(concat_ws(' ', m.display_code, m.title_jp, m.title_en, m.maker, m.series, cn.names)), COALESCE(g.k,'{}')
+FROM movies m LEFT JOIN g ON g.movie_id=m.id LEFT JOIN pf ON pf.movie_id=m.id LEFT JOIN cn ON cn.movie_id=m.id LEFT JOIN md ON md.movie_id=m.id LEFT JOIN sr ON sr.movie_id=m.id
 SQL;
 
     /** One row per canonical performer: the canonical row overlaid with the first non-null value of its source rows. */
@@ -59,10 +64,11 @@ FROM performers c LEFT JOIN agg a ON a.cid=c.id LEFT JOIN cnt ON cnt.cid=c.id LE
 WHERE c.canonical_performer_id IS NULL
 SQL;
 
-    public const PERFORMER_PAIRS = [
-        "INSERT INTO rm_perf_attr SELECT DISTINCT pid, 'genre', g FROM rm_movies m, unnest(m.performer_ids) pid, unnest(m.genres) g WHERE g <> ''",
-        "INSERT INTO rm_perf_attr SELECT DISTINCT pid, 'maker', m.maker FROM rm_movies m, unnest(m.performer_ids) pid WHERE m.maker IS NOT NULL",
-        "INSERT INTO rm_perf_attr SELECT DISTINCT pid, 'series', m.series FROM rm_movies m, unnest(m.performer_ids) pid WHERE m.series IS NOT NULL",
-        "INSERT INTO rm_perf_attr SELECT DISTINCT pid, 'label', m.label FROM rm_movies m, unnest(m.performer_ids) pid WHERE m.label IS NOT NULL",
-    ];
+    /** The genres, makers, series and labels each performer played in, one row per pair. */
+    public const PERFORMER_PAIRS = <<<'SQL'
+SELECT DISTINCT pid, 'genre', g FROM rm_movies m, unnest(m.performer_ids) pid, unnest(m.genres) g WHERE g <> ''
+UNION ALL SELECT DISTINCT pid, 'maker', m.maker FROM rm_movies m, unnest(m.performer_ids) pid WHERE m.maker IS NOT NULL
+UNION ALL SELECT DISTINCT pid, 'series', m.series FROM rm_movies m, unnest(m.performer_ids) pid WHERE m.series IS NOT NULL
+UNION ALL SELECT DISTINCT pid, 'label', m.label FROM rm_movies m, unnest(m.performer_ids) pid WHERE m.label IS NOT NULL
+SQL;
 }
