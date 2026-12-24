@@ -92,9 +92,11 @@ return [
             'gap_seconds_default' => 10,
             'gap_seconds_min' => 5,
             'gap_seconds_max' => 45,
+            'movie_listing_urls' => ['https://www.javdatabase.com/movies/'],
             'performer_listing_urls' => ['https://www.javdatabase.com/idols/'],
-            // JOOXCR-345: CrawlerX has no movie listing or movie page for this site, but each performer page shows 18 movie
-            // cards with a code and a title; they are stored as they are and `?ipage=N` holds the rest of the list.
+            // Cards are complete enough to store; CrawlerX has no movie detail type for these URLs.
+            'store_listed_movies' => true,
+            'listing_items_terminal' => true,
             'performer_movies' => ['further_page_parameter' => 'ipage'],
             'normalize' => ['title_locale' => 'en'],
         ],
@@ -254,7 +256,7 @@ return [
             'gap_seconds_default' => 10,
             'gap_seconds_min' => 5,
             'gap_seconds_max' => 60,
-            'movie_listing_urls' => ['https://en.caribbeancom.com/eng/index2.htm'],
+            'movie_listing_urls' => ['https://en.caribbeancom.com/eng/index2.htm', 'https://en.caribbeancom.com/eng/listpages/all1.htm'],
             'normalize' => ['title_locale' => 'en'],
         ],
         'heyzo' => [
@@ -459,6 +461,8 @@ return [
             'gap_seconds_min' => 4,
             'gap_seconds_max' => 60,
             'movie_listing_urls' => ['https://av-wiki.net/wp-json/wp/v2/posts?per_page=20&page=1&_embed=1'],
+            // A listed post has every field but the images, so its movie is stored at once; the queued detail page adds them.
+            'store_listed_movies' => true,
         ],
         'comma' => [
             'name' => 'COMMA VISION',
@@ -811,7 +815,7 @@ return [
             'gap_seconds_default' => 8,
             'gap_seconds_min' => 4,
             'gap_seconds_max' => 60,
-            'movie_listing_urls' => ['https://javmenu.com/censored'],
+            'movie_listing_urls' => ['https://javmenu.com/censored', 'https://javmenu.com/uncensored'],
         ],
         'kirakira' => [
             'name' => 'kira*kira',

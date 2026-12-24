@@ -12,6 +12,7 @@ use App\Models\CrawlEvent;
 use App\Models\CrawlQueue;
 use App\Models\Source;
 use App\Services\Crawl\FetchAttemptRecorder;
+use App\Services\Crawl\ListedMovieStore;
 use App\Services\Crawl\ListingPageRecorder;
 use App\Services\Crawl\SourceActivityRecorder;
 use App\Services\Crawl\SourceThrottle;
@@ -22,6 +23,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Bus\Queueable;
 use Illuminate\Queue\SerializesModels;
+use JOOservices\CrawlerX\Dto\CrawlListResultDto;
 
 final class FetchListingJob implements ShouldQueue
 {
@@ -71,9 +73,14 @@ final class FetchListingJob implements ShouldQueue
         }
 
         $list = $result->list;
+        $terminalItems = config("javmeta_sources.sources.{$row->source_slug}.listing_items_terminal") === true;
+        $storedMovies = $terminalItems ? $this->storeMovies($row, $list) : null;
 
         if (in_array($list->entityType, ['movie', 'gallery'], true)) {
-            $detail = app(ListingPageRecorder::class)->record($row, $list);
+            $terminalNewItems = config("javmeta_sources.sources.{$row->source_slug}.listing_items_terminal") === true
+                ? ($storedMovies['new'] ?? 0)
+                : null;
+            $detail = app(ListingPageRecorder::class)->record($row, $list, $terminalNewItems);
             $this->recordEvent($row->source_slug, $list->entityType === 'gallery' ? 'gallery_listing_parsed' : 'listing_parsed', $row->url, $detail);
         } else {
             $this->recordEvent($row->source_slug, CrawlEvent::KIND_PARSE_DRIFT, $row->url, [
@@ -85,5 +92,22 @@ final class FetchListingJob implements ShouldQueue
         $activity->recordSuccess($source);
         $throttle->onSuccess($source, $latencySampleId);
         $this->markDone($row);
+        if (! $terminalItems) {
+            $this->storeMovies($row, $list);
+        }
+    }
+
+    /** @return array{new: int, known: int, skipped: int, failed: int}|null */
+    private function storeMovies(CrawlQueue $row, CrawlListResultDto $list): ?array
+    {
+        $movies = app(ListedMovieStore::class);
+        if ($list->entityType === 'movie' && $movies->supports($row->source_slug)) {
+            $stored = $movies->store($row->source_slug, $list);
+            $this->recordEvent($row->source_slug, 'listed_movies_stored', $row->url, $stored);
+
+            return $stored;
+        }
+
+        return null;
     }
 }

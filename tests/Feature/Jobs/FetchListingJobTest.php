@@ -15,6 +15,8 @@ use App\Models\Source;
 use App\Services\Crawler\CrawlerxClient;
 use App\Services\Crawler\CrawlerxFetchResult;
 use App\Services\Persist\GalleryPersister;
+use App\Services\Crawl\CardDraftBuilder;
+use App\Services\Persist\MoviePersister;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use JOOservices\CrawlerX\Dto\CrawlItemResultDto;
@@ -22,12 +24,123 @@ use JOOservices\CrawlerX\Dto\CrawlListResultDto;
 use JOOservices\CrawlerX\Dto\CrawlPaginationDto;
 use JOOservices\CrawlerX\Dto\Entity\GalleryDto;
 use JOOservices\CrawlerX\Dto\Entity\PhotoDto;
+use JOOservices\CrawlerX\Dto\Entity\MovieDto;
 use Tests\Support\FakeCrawlerxClient;
 use Tests\TestCase;
 
 final class FetchListingJobTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_javdatabase_listing_stores_cards_without_queuing_movie_details(): void
+    {
+        self::assertSame(['https://www.javdatabase.com/movies/'], config('javmeta_sources.sources.javdatabase.movie_listing_urls'));
+        self::assertTrue(config('javmeta_sources.sources.javdatabase.store_listed_movies'));
+        self::assertTrue(config('javmeta_sources.sources.javdatabase.listing_items_terminal'));
+        $source = $this->source('javdatabase');
+        $row = $this->listingRow($source);
+        $url = 'https://www.javdatabase.com/movies/example-title/';
+
+        $this->fakeClient(CrawlerxFetchResult::success(new CrawlListResultDto(
+            url: 'https://www.javdatabase.com/movies/',
+            page: 1,
+            entityType: 'movie',
+            items: [new CrawlItemResultDto(url: $url, entityType: 'movie', meta: ['movie' => ['external_id' => 'example-title', 'code' => 'ABC-123', 'title' => 'Example title', 'cover_url' => 'https://img.test/thumb.jpg']])],
+            pagination: new CrawlPaginationDto(currentPage: 1, lastPage: 2, nextPage: 2, nextUrl: 'https://www.javdatabase.com/movies/?page=2', hasNextPage: true),
+        )));
+
+        FetchListingJob::dispatch($row->id);
+
+        self::assertSame(0, CrawlQueue::query()->where('source_slug', 'javdatabase')->where('kind', CrawlQueue::KIND_DETAIL)->count());
+        self::assertNull(app(\App\Services\Crawl\CrawlQueueService::class)->claimNext('test-worker', CrawlQueue::KIND_DETAIL));
+        self::assertSame('https://img.test/thumb.jpg', Movie::query()->where('code_normalized', 'ABC123')->sole()->cover_thumb_url);
+        $event = CrawlEvent::query()->where('source_slug', 'javdatabase')->where('kind', 'listing_parsed')->sole();
+        self::assertSame(1, $event->detail['new_items']);
+    }
+
+    public function test_javdatabase_counts_a_movie_from_another_source_as_new_for_its_own_pass_without_overwriting_it(): void
+    {
+        $this->source('onejav');
+        $draft = app(CardDraftBuilder::class)->build('onejav', MovieDto::fromParsed('other-id', 'Original title', ['code' => 'ABC-123']), 'https://onejav.com/torrent/abc123');
+        self::assertNotNull($draft);
+        app(MoviePersister::class)->persistCard($draft);
+        $originalTitle = Movie::query()->where('code_normalized', 'ABC123')->sole()->title_jp;
+
+        $source = $this->source('javdatabase');
+        $row = $this->listingRow($source);
+        $url = 'https://www.javdatabase.com/movies/example-title/';
+        $this->fakeClient(CrawlerxFetchResult::success(new CrawlListResultDto(
+            url: $row->url,
+            page: 1,
+            entityType: 'movie',
+            items: [new CrawlItemResultDto(url: $url, entityType: 'movie', meta: ['movie' => ['external_id' => 'example-title', 'code' => 'ABC-123', 'title' => 'Replacement title']])],
+            pagination: new CrawlPaginationDto(currentPage: 1, lastPage: null, nextPage: null, nextUrl: null, hasNextPage: false),
+        )));
+        FetchListingJob::dispatch($row->id);
+
+        self::assertSame($originalTitle, Movie::query()->where('code_normalized', 'ABC123')->sole()->title_jp);
+        $event = CrawlEvent::query()->where('source_slug', 'javdatabase')->where('kind', 'listing_parsed')->sole();
+        self::assertSame(1, $event->detail['new_items'], 'The movie exists globally but not in this source observation set.');
+        self::assertSame(0, CrawlQueue::query()->where('source_slug', 'javdatabase')->where('kind', CrawlQueue::KIND_DETAIL)->count());
+    }
+
+    public function test_javdatabase_shallow_pass_ends_after_three_pages_known_to_this_source(): void
+    {
+        config(['javmeta_sources.defaults.loop.known_pages_limit' => 3]);
+        $source = $this->source('javdatabase');
+        $seed = 'https://www.javdatabase.com/movies/';
+        $movieUrl = 'https://www.javdatabase.com/movies/example-title/';
+        $row = CrawlQueue::factory()->create(['source_slug' => $source->slug, 'url' => $seed, 'kind' => CrawlQueue::KIND_LISTING, 'status' => CrawlQueue::STATUS_CLAIMED, 'max_attempts' => 3]);
+        app(\App\Services\Crawl\ListingPassState::class)->startShallow($source->slug, $seed);
+
+        for ($page = 1; $page <= 4; $page++) {
+            $nextUrl = $seed . '?page=' . ($page + 1);
+            $this->fakeClient(CrawlerxFetchResult::success(new CrawlListResultDto(
+                url: (string) $row->url,
+                page: $page,
+                entityType: 'movie',
+                items: [new CrawlItemResultDto(url: $movieUrl, entityType: 'movie', meta: ['movie' => ['external_id' => 'example-title', 'code' => 'ABC-123', 'title' => 'Example title']])],
+                pagination: new CrawlPaginationDto(currentPage: $page, lastPage: null, nextPage: $page + 1, nextUrl: $nextUrl, hasNextPage: true),
+            )));
+            FetchListingJob::dispatch($row->id);
+            if ($page < 4) {
+                $row = CrawlQueue::query()->where('source_slug', $source->slug)->where('url', $nextUrl)->firstOrFail();
+                $row->forceFill(['status' => CrawlQueue::STATUS_CLAIMED])->save();
+            }
+        }
+
+        $last = CrawlEvent::query()->where('source_slug', 'javdatabase')->where('kind', 'listing_parsed')->latest('id')->firstOrFail();
+        self::assertSame(0, $last->detail['new_items']);
+        self::assertSame('known_pages', $last->detail['ended']);
+        self::assertDatabaseMissing('crawl_queue', ['source_slug' => 'javdatabase', 'url' => $seed . '?page=5']);
+    }
+
+    public function test_javdatabase_deep_pass_does_not_use_detail_queue_counts_to_stop_early(): void
+    {
+        $source = $this->source('javdatabase');
+        $seed = 'https://www.javdatabase.com/movies/';
+        $movieUrl = 'https://www.javdatabase.com/movies/example-title/';
+        $row = CrawlQueue::factory()->create(['source_slug' => $source->slug, 'url' => $seed, 'kind' => CrawlQueue::KIND_LISTING, 'status' => CrawlQueue::STATUS_CLAIMED, 'max_attempts' => 3]);
+
+        for ($page = 1; $page <= 51; $page++) {
+            $nextUrl = $seed . '?page=' . ($page + 1);
+            $this->fakeClient(CrawlerxFetchResult::success(new CrawlListResultDto(
+                url: (string) $row->url,
+                page: $page,
+                entityType: 'movie',
+                items: [new CrawlItemResultDto(url: $movieUrl, entityType: 'movie', meta: ['movie' => ['external_id' => 'example-title', 'code' => 'ABC-123', 'title' => 'Example title']])],
+                pagination: new CrawlPaginationDto(currentPage: $page, lastPage: null, nextPage: $page + 1, nextUrl: $nextUrl, hasNextPage: true),
+            )));
+            FetchListingJob::dispatch($row->id);
+            if ($page < 51) {
+                $row = CrawlQueue::query()->where('source_slug', $source->slug)->where('url', $nextUrl)->firstOrFail();
+                $row->forceFill(['status' => CrawlQueue::STATUS_CLAIMED])->save();
+            }
+        }
+
+        self::assertDatabaseHas('crawl_queue', ['source_slug' => 'javdatabase', 'url' => $seed . '?page=52', 'kind' => CrawlQueue::KIND_LISTING]);
+        self::assertSame(0, CrawlQueue::query()->where('source_slug', 'javdatabase')->where('kind', CrawlQueue::KIND_DETAIL)->count());
+    }
 
     public function test_success_enqueues_detail_and_next_listing_rows_and_marks_done(): void
     {
