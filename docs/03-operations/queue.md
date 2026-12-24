@@ -91,7 +91,48 @@ Each stale claim reclaimed before worker start creates a `queue_reclaimed_withou
 
 `crawler:seed` runs every minute. It requeues each configured page-one movie, performer, or gallery listing after `crawl.fresh_interval_minutes` (default `60`), even when later pages in that listing chain are still pending. The existing queue row is reset in place, and the source's current request gap still delays the next attempt. Listing results continue to enqueue detail pages through the existing queue path; already known detail rows are not reset by this refresh.
 
-When every page in a listing chain is finished, the loop still restarts page one after `crawl.loop_pause_seconds` (default `300`). This end-of-chain pause remains independent of the page-one freshness interval.
+## Listing passes
+
+A pass reads a listing from page one through the `next` links. When no page of the chain is open any more, `crawler:seed` removes
+the finished page rows and starts the next pass. A pass that found a new item is followed by the next one after
+`crawl.loop_pause_seconds` (default `300`). A pass that found nothing, or whose page one failed, is repeated only when page one is
+due again after `crawl.fresh_interval_minutes`. An item is new when its movie, performer or gallery URL was not in `crawl_queue`
+for that source.
+
+| Pass | When | Where it ends |
+| --- | --- | --- |
+| shallow | The last deep pass is younger than `crawl.deep_pass_interval_days` (default 14, counted from its last page) | After `crawl.known_pages_limit` pages in a row (default 3) without a new item, or at the last page |
+| deep | Otherwise, and always for a source without stored state | At the last page, or when the site proves to repeat itself |
+
+A deep pass does not stop because its items are known: they may be the part an interrupted pass had already read. It stops only
+after at least `crawl.repeated_pages_limit` pages in a row (default 50) without a new item **and** one of these:
+
+- the page has shown exactly the same items (or none) that many times in a row; or
+- those pages showed more items than the source has in the queue, plus an allowance of that many pages. A listing that makes
+  progress shows each known item once, so more than that is repetition.
+
+A site that invents new item URLs without end is not detected by this rule.
+
+The hourly refresh of page one is always shallow and leaves an open chain alone. When such a pass finds new items and the next page
+was already read in this loop, that page is read again, because the new items have pushed older ones onto it.
+
+### Failed listing pages
+
+A failed page hides every page behind it. `crawler:seed` therefore puts a failed page behind page one back in the normal lane
+`crawl.failed_page_retry_hours` (default 6) after its last failure, whatever its error code except `ssrf_blocked`, which keeps its
+operator path. The wait doubles after every retry (6, 12, 24, 48, 96 hours). After `crawl.failed_page_retries` (default 5, 0
+turns this off) the page stays failed until a deep pass reaches it, which gives it a new set of retries. When a retry succeeds, the
+pass goes on from there. Meanwhile the pages in front of it are still read by shallow passes. The ops event
+`crawl_listing_page_retry` reports each retry.
+
+### Where the state is kept
+
+The kind of pass, its counters and the page retries live in the shared cache under `crawl:listing-*`; there is no column for them.
+A missing entry always reads as a deep pass that has just begun, so clearing the cache costs one deep pass per source and
+new page retries, and never skips pages. Keep the cache on deploys (`optimize:clear --except=cache`). The `listing_parsed`,
+`gallery_listing_parsed` and `performer_listing_parsed` events carry `new_items`, `pass` (`deep` or `shallow`) and, when a pass
+ended before the last page, `ended` (`known_pages` or `repeating_pages`). Listing page counts in the coverage report describe the
+current pass only.
 
 ## Incomplete movie recrawls
 
@@ -277,7 +318,7 @@ the row permanently `failed` after `retry.max_rounds` (default 3). The final
 | --- | --- |
 | `blocked`, `challenge` | Retryable; normal backoff first, then retry rounds. |
 | `rate_limited`, `timeout`, `network`, `worker_failed`, `worker_lost` | Retry only when the fetch result is marked retryable. |
-| `soft404`, `not_found`, `gone`, `parse_failed`, `normalization_failed`, `normalizer_missing`, `unsupported_url`, `ambiguous_url`, `adapter_not_found`, `auth_required`, `ssrf_blocked`, `unknown`, `unknown_source`, `legacy_unclassified` | Terminal; do not retry automatically or by the generic requeue path. `ssrf_blocked` has a separate historical operator path below. |
+| `soft404`, `not_found`, `gone`, `parse_failed`, `normalization_failed`, `normalizer_missing`, `unsupported_url`, `ambiguous_url`, `adapter_not_found`, `auth_required`, `ssrf_blocked`, `unknown`, `unknown_source`, `legacy_unclassified` | Terminal; do not retry automatically or by the generic requeue path, except [listing pages](#failed-listing-pages). `ssrf_blocked` has a separate historical operator path below. |
 
 `retry.feed_pool_limit` (default 5 jobs per minute) and
 `retry.pacing_horizon_seconds` (60 seconds) are independent from direct/browser
