@@ -38,7 +38,7 @@ final class ListingPageRecorder
         $chain = $this->state->chain($source, (string) $row->url);
         [$urls, $items, $newItems, $newListings, $skipped] = $this->enqueueItems($source, $list, $chain['deep'], $terminalNewItems);
 
-        $chain = $this->advance($chain, $urls, $items, $newItems, $newListings + $skipped);
+        $chain = $this->advance($chain, $urls, $items, $newItems, $newListings + $skipped, $items === 0 && $skipped > 0);
         $ended = $list->pagination->nextUrl === null ? null : $this->endReason($chain, $source, $kind);
         if ($list->pagination->nextUrl !== null && $ended === null) {
             $this->enqueueNextPage($list->pagination->nextUrl, $source, $kind, $chain, $newItems);
@@ -131,20 +131,23 @@ final class ListingPageRecorder
      *
      * @param Chain $chain
      * @param list<string> $urls
+     * @param bool $skippedOnly the page showed nothing but skipped codeless cards: it is progress through the listing, not a known page
      * @return Chain
      */
-    private function advance(array $chain, array $urls, int $items, int $newItems, int $newListings): array
+    private function advance(array $chain, array $urls, int $items, int $newItems, int $newListings, bool $skippedOnly = false): array
     {
         sort($urls);
         $print = hash('sha256', implode("\n", $urls));
         $onlyQueuedListings = $urls !== [] && $items === 0 && $newListings === 0;
         $repeats = $newItems === 0 && ($onlyQueuedListings || $print === $chain['print']) ? $chain['repeats'] + 1 : 0;
 
+        $progress = $newItems > 0 || $skippedOnly;
+
         return [
             'deep' => $chain['deep'],
-            'pages' => $newItems === 0 ? $chain['pages'] + 1 : 0,
-            'items' => $newItems === 0 ? $chain['items'] + $items : 0,
-            'known' => $newItems === 0 ? $chain['known'] : 0,
+            'pages' => $progress ? 0 : $chain['pages'] + 1,
+            'items' => $progress ? 0 : $chain['items'] + $items,
+            'known' => $progress ? 0 : $chain['known'],
             'print' => $print,
             'repeats' => $repeats,
         ];

@@ -119,6 +119,21 @@ final class RefreshReadModelsCommandTest extends V2TestCase
         $this->artisan('xcrawler:read-models:refresh')->expectsOutput('rm_movies: 0 rows')->assertSuccessful();
     }
 
+    public function test_a_forced_rebuild_is_refused_while_the_old_marker_cannot_be_removed(): void
+    {
+        $store = FlakyCacheStore::install();
+        $this->catalogue(10);
+        $this->artisan('xcrawler:read-models:refresh')->assertSuccessful();
+
+        $database = $this->catalogue(10);
+        $store->fail('forget', 'read-models:built-from', 'refuse');
+        $this->artisan('xcrawler:read-models:refresh', ['--force' => true])
+            ->expectsOutput('The read-model marker could not be removed; nothing was rebuilt.')
+            ->assertFailed();
+
+        self::assertSame([], $database->statements(), 'No table is touched while a stale marker would survive a failed rebuild.');
+    }
+
     private function catalogue(?int $writes): FakeReadModelDatabase
     {
         return FakeReadModelDatabase::install()->driver('pgsql')->lenient()

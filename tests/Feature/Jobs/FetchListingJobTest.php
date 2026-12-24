@@ -459,6 +459,41 @@ final class FetchListingJobTest extends TestCase
         self::assertSame(1, CrawlEvent::query()->where('kind', 'listing_parsed')->sole()->detail['skipped_codeless']);
     }
 
+    public function test_pages_of_only_codeless_items_do_not_end_a_shallow_pass_before_a_page_with_coded_movies(): void
+    {
+        config(['javmeta_sources.defaults.loop.known_pages_limit' => 3]);
+        $source = $this->source('javmenu');
+        $seed = 'https://javmenu.com/new';
+        $row = CrawlQueue::factory()->create(['source_slug' => $source->slug, 'url' => $seed, 'kind' => CrawlQueue::KIND_LISTING, 'status' => CrawlQueue::STATUS_CLAIMED, 'max_attempts' => 3]);
+        app(\App\Services\Crawl\ListingPassState::class)->startShallow($source->slug, $seed);
+
+        for ($page = 1; $page <= 4; $page++) {
+            $nextUrl = $seed . '?page=' . ($page + 1);
+            $movie = $page === 4 ? ['code' => 'JAVC-4'] : ['code' => null];
+            $this->fakeClient(CrawlerxFetchResult::success(new CrawlListResultDto(
+                url: (string) $row->url,
+                page: $page,
+                entityType: 'movie',
+                items: [new CrawlItemResultDto(url: 'https://javmenu.com/JAVC-0000000' . $page, entityType: 'movie', meta: ['movie' => $movie])],
+                pagination: new CrawlPaginationDto(currentPage: $page, lastPage: null, nextPage: $page + 1, nextUrl: $nextUrl, hasNextPage: true),
+            )));
+            FetchListingJob::dispatch($row->id);
+            if ($page < 4) {
+                $row = CrawlQueue::query()->where('source_slug', $source->slug)->where('url', $nextUrl)->firstOrFail();
+                $row->forceFill(['status' => CrawlQueue::STATUS_CLAIMED])->save();
+            }
+        }
+
+        $events = CrawlEvent::query()->where('source_slug', 'javmenu')->where('kind', 'listing_parsed')->orderBy('id')->get();
+        self::assertCount(4, $events);
+        foreach ($events->take(3) as $event) {
+            self::assertSame(0, $event->detail['new_items'], 'A skipped page is not reported as new.');
+            self::assertArrayNotHasKey('ended', $event->detail);
+        }
+        self::assertSame(1, $events[3]->detail['new_items']);
+        self::assertDatabaseHas('crawl_queue', ['source_slug' => 'javmenu', 'url' => $seed . '?page=5']);
+    }
+
     public function test_a_source_without_the_flag_still_queues_an_item_without_a_code(): void
     {
         $row = $this->listingRow($this->source('onejav'));
