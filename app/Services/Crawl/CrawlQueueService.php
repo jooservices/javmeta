@@ -14,6 +14,7 @@ use App\Repositories\CrawlEventRepository;
 use App\Repositories\SourceRepository;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use RuntimeException;
 
@@ -91,7 +92,8 @@ final class CrawlQueueService
      * Starts a source's listing again from page 1 once every listing chain of that kind has reached its last
      * page: the finished page rows are removed (so the pages can be queued again), the seed pages are reset and
      * they wait the configured pause. Detail rows are left alone: the movies already known stay known, new ones
-     * are queued as the pages are read again.
+     * are queued as the pages are read again. A pass that found nothing new, or whose page one failed, waits for the
+     * freshness interval instead of the pause. The new pass reads every page only when a deep pass is due.
      *
      * @param  list<string>  $seedUrls
      */
@@ -101,9 +103,16 @@ final class CrawlQueueService
             return false;
         }
 
-        $pause = max(0, (int) config('javmeta_sources.defaults.loop.pause_seconds', 300));
+        $state = app(ListingPassState::class);
+        $seeds = $this->queueRepository()->listingRows($sourceSlug, $kind, $seedUrls);
+        $waitsForInterval = $state->passFoundNothing($sourceSlug, $kind) || $seeds->contains('status', CrawlQueue::STATUS_FAILED);
+        $interval = $this->freshIntervalMinutes();
+        if ($waitsForInterval && $seeds->contains(fn(CrawlQueue $seed): bool => ! $this->queueRepository()->listingSeedIsDue($seed, $interval))) {
+            return false;
+        }
+        $pause = $waitsForInterval ? 0 : max(0, (int) config('javmeta_sources.defaults.loop.pause_seconds', 300));
 
-        return $this->queueRepository()->restartListingLoop(
+        $restarted = $this->queueRepository()->restartListingLoop(
             $sourceSlug,
             $kind,
             $seedUrls,
@@ -127,6 +136,14 @@ final class CrawlQueueService
                 ];
             },
         );
+        if ($restarted) {
+            $state->forgetPass($sourceSlug, $kind);
+            if (! $state->deepPassIsDue($sourceSlug, $kind)) {
+                $this->startShallow($state, $sourceSlug, $this->readUrls($seeds));
+            }
+        }
+
+        return $restarted;
     }
 
     /**
@@ -143,18 +160,79 @@ final class CrawlQueueService
             return 0;
         }
 
-        $interval = max(1, (int) config('javmeta_sources.defaults.loop.fresh_interval_minutes', 60));
-
-        return $this->queueRepository()->refreshListingSeeds(
+        $read = $this->readUrls($this->queueRepository()->listingRows($sourceSlug, $kind, $seedUrls));
+        $refreshed = $this->queueRepository()->refreshListingSeeds(
             $sourceSlug,
             $kind,
             $seedUrls,
-            $interval,
-            function () use ($sourceSlug): DateTimeInterface {
-                $source = $this->sourceRepository()->findSource($sourceSlug);
-                return $this->nextSourceAttemptAt($source);
-            },
+            $this->freshIntervalMinutes(),
+            fn(): DateTimeInterface => $this->nextSourceAttemptAt($this->sourceRepository()->findSource($sourceSlug)),
         );
+        // The chain that is still open carries on by itself; this refresh only looks for what was added in front of it.
+        $this->startShallow(app(ListingPassState::class), $sourceSlug, array_values(array_intersect($refreshed, $read)));
+
+        return count($refreshed);
+    }
+
+    /**
+     * Gives failed pages behind page one another chance, because the pages behind them can be reached in no other way. The pause
+     * doubles with every retry, and after the configured number of retries only a deep pass that reaches the page tries it again.
+     *
+     * @param  list<string>  $seedUrls
+     */
+    public function retryFailedListingPages(string $sourceSlug, string $kind, array $seedUrls): int
+    {
+        $limit = max(0, (int) config('javmeta_sources.defaults.loop.failed_page_retries', 5));
+        $pauseHours = max(1, (int) config('javmeta_sources.defaults.loop.failed_page_retry_hours', 6));
+        if ($limit === 0) {
+            return 0;
+        }
+
+        $state = app(ListingPassState::class);
+        $retried = 0;
+        foreach ($this->queueRepository()->failedListingPages($sourceSlug, $kind, $seedUrls, now()->subHours($pauseHours)) as $row) {
+            $retries = $state->pageRetries((int) $row->id);
+            if ($retries >= $limit || Carbon::parse($row->last_failed_at)->addHours($pauseHours * 2 ** $retries)->isFuture()) {
+                continue;
+            }
+            if ($this->reopenListingPage($row, $sourceSlug)) {
+                $state->countPageRetry((int) $row->id);
+                $retried++;
+            }
+        }
+
+        return $retried;
+    }
+
+    public function reopenListingPage(CrawlQueue $row, ?string $sourceSlug = null): bool
+    {
+        $source = $this->sourceRepository()->findSource($sourceSlug ?? (string) $row->source_slug);
+
+        return $this->queueRepository()->reopenListingPage($row, $this->nextSourceAttemptAt($source));
+    }
+
+    private function freshIntervalMinutes(): int
+    {
+        return max(1, (int) config('javmeta_sources.defaults.loop.fresh_interval_minutes', 60));
+    }
+
+    /**
+     * Seeds that were read. A seed that was never read, or failed, keeps the kind of pass it was waiting for.
+     *
+     * @param  Collection<int, CrawlQueue>  $seeds
+     * @return list<string>
+     */
+    private function readUrls(Collection $seeds): array
+    {
+        return array_values($seeds->where('status', CrawlQueue::STATUS_DONE)->map(static fn(CrawlQueue $seed): string => (string) $seed->url)->all());
+    }
+
+    /** @param  list<string>  $urls */
+    private function startShallow(ListingPassState $state, string $sourceSlug, array $urls): void
+    {
+        foreach ($urls as $url) {
+            $state->startShallow($sourceSlug, $url);
+        }
     }
 
     public function markFailed(

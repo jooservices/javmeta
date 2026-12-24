@@ -33,6 +33,15 @@ return [
             // When every listing page of a source has been crawled (the last page has no next page) the
             // listing is started again from page 1 after this many seconds.
             'pause_seconds' => 300,
+            // A pass stops after this many pages in a row without a new item, unless it is a deep pass.
+            'known_pages_limit' => 3,
+            // A deep pass reads every page; the next one starts this many days after the last page of the previous one.
+            'deep_pass_interval_days' => 14,
+            // A deep pass stops only once the site repeats itself, and never before this many pages without a new item.
+            'repeated_pages_limit' => 50,
+            // A failed page behind page one is tried again after this many hours (doubled each time), at most this many times.
+            'failed_page_retry_hours' => 6,
+            'failed_page_retries' => 5,
         ],
         'recrawl' => [
             // A movie whose completeness tier is below `min_tier` is crawled again once its last crawl is older
