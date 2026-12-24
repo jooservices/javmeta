@@ -6,15 +6,19 @@ namespace App\Repositories\ReadModels;
 
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
+use Throwable;
 
 /**
  * Rebuilds rm_performers, rm_movies and rm_perf_attr from the normalised tables. Each table is built beside the live one and
- * swapped by name in one transaction, so a reader never sees an empty table and a failed rebuild keeps the previous data.
+ * swapped by name in one transaction, so a reader never sees an empty or mixed set and a failed rebuild keeps the previous data.
  * The indexes are created after the rows are in: one bulk build costs far less than an update of every index per row.
  */
 final class ReadModelRefresher
 {
     private const LOCK_KEY = 726_001;
+    private const SWAP_LOCK_TIMEOUT_MILLISECONDS = 2_000;
+
+    public function __construct(private readonly ReadModelSwapRetry $swapRetry) {}
 
     /** @return array<string, int> rows per table */
     public function refresh(): array
@@ -28,12 +32,41 @@ final class ReadModelRefresher
         }
 
         try {
-            // In this order: the movies read the names from rm_performers and the pairs read rm_movies.
-            return [
-                'rm_performers' => $this->rebuild('rm_performers', ReadModelQueries::PERFORMERS),
-                'rm_movies' => $this->rebuild('rm_movies', ReadModelQueries::MOVIES),
-                'rm_perf_attr' => $this->rebuild('rm_perf_attr', ReadModelQueries::PERFORMER_PAIRS),
+            // Build in dependency order, then swap the complete set atomically.
+            $queries = [
+                'rm_performers' => ReadModelQueries::PERFORMERS,
+                'rm_movies' => ReadModelQueries::MOVIES,
+                'rm_perf_attr' => ReadModelQueries::PERFORMER_PAIRS,
             ];
+            $started = microtime(true);
+            $rows = [];
+
+            foreach ($queries as $table => $select) {
+                $rows[$table] = $this->build($table, $select);
+            }
+
+            try {
+                $this->swap(array_keys($queries));
+            } catch (Throwable $exception) {
+                foreach (array_keys($queries) as $table) {
+                    try {
+                        DB::unprepared("DROP TABLE IF EXISTS {$table}_new");
+                    } catch (Throwable $cleanupFailure) {
+                        throw new RuntimeException(
+                            $exception->getMessage() . '; temporary table cleanup failed: ' . $cleanupFailure->getMessage(),
+                            previous: $exception,
+                        );
+                    }
+                }
+
+                throw $exception;
+            }
+
+            foreach ($rows as $table => $count) {
+                $this->record($table, $count, $started);
+            }
+
+            return $rows;
         } finally {
             DB::select('SELECT pg_advisory_unlock(?)', [self::LOCK_KEY]);
         }
@@ -45,9 +78,8 @@ final class ReadModelRefresher
         DB::statement('UPDATE rm_refresh SET refreshed_at = now()');
     }
 
-    private function rebuild(string $table, string $select): int
+    private function build(string $table, string $select): int
     {
-        $started = microtime(true);
         $new = "{$table}_new";
         DB::unprepared("DROP TABLE IF EXISTS {$new}");
         DB::unprepared("CREATE TABLE {$new} (LIKE {$table} INCLUDING ALL)");
@@ -66,18 +98,27 @@ final class ReadModelRefresher
         DB::unprepared("ANALYZE {$new}");
         $count = (int) DB::selectOne("SELECT count(*) AS n FROM {$new}")->n;
 
-        DB::transaction(function () use ($table, $new): void {
-            DB::unprepared("DROP TABLE {$table}");
-            DB::unprepared("ALTER TABLE {$new} RENAME TO {$table}");
-
-            foreach (DB::select('SELECT indexname FROM pg_indexes WHERE tablename = ? AND indexname LIKE ?', [$table, "{$new}%"]) as $index) {
-                DB::unprepared('ALTER INDEX "' . $index->indexname . '" RENAME TO "' . str_replace($new, $table, $index->indexname) . '"');
-            }
-        });
-
-        $this->record($table, $count, $started);
-
         return $count;
+    }
+
+    /** @param list<string> $tables */
+    private function swap(array $tables): void
+    {
+        $this->swapRetry->run('read-model tables', function () use ($tables): void {
+            DB::transaction(function () use ($tables): void {
+                DB::statement("SET LOCAL lock_timeout = '" . self::SWAP_LOCK_TIMEOUT_MILLISECONDS . "ms'");
+
+                foreach ($tables as $table) {
+                    $new = "{$table}_new";
+                    DB::unprepared("DROP TABLE {$table}");
+                    DB::unprepared("ALTER TABLE {$new} RENAME TO {$table}");
+
+                    foreach (DB::select('SELECT indexname FROM pg_indexes WHERE tablename = ? AND indexname LIKE ?', [$table, "{$new}%"]) as $index) {
+                        DB::unprepared('ALTER INDEX "' . $index->indexname . '" RENAME TO "' . str_replace($new, $table, $index->indexname) . '"');
+                    }
+                }
+            });
+        });
     }
 
     /** @return array<string, string> the definition of every index that does not belong to a constraint, by name */
