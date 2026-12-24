@@ -4,6 +4,16 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [1.8.0] - 2026-12-24
+
+### Changed
+
+- The whole-catalogue facets and the catalogue lists are served from a cache that the read model refresh warms, the fixed facet options are counted in one read of the movies table, and the search tables are rebuilt at about half the cost and only after the data they are built from has changed (JOOXCR-270).
+
+### Database migrations
+
+None. Rolling back to v1.7.0 needs no schema change: the cache keys of the catalogue keep the shape of the previous release.
+
 ## [1.7.0] - 2026-12-24
 
 ### Added
