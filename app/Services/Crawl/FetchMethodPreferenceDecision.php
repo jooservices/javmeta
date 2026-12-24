@@ -9,5 +9,7 @@ final readonly class FetchMethodPreferenceDecision
     public function __construct(
         public bool $prefersFlaresolverr,
         public bool $probePlaywright,
+        public bool $skipCheapMethods = false,
+        public bool $probeCheapMethods = false,
     ) {}
 }

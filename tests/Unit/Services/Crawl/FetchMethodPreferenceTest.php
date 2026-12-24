@@ -146,4 +146,65 @@ final class FetchMethodPreferenceTest extends TestCase
 
         self::assertFalse($preference->beforeFetch('javbus', 'www.javbus.com')->prefersFlaresolverr);
     }
+
+    public function test_cheap_method_that_keeps_failing_while_flare_succeeds_is_skipped_with_periodic_probe(): void
+    {
+        config()->set(['javmeta_queues.fetch_method_window_size' => 4, 'javmeta_queues.fetch_method_failure_threshold' => 3, 'javmeta_queues.fetch_method_probe_interval' => 3]);
+        $preference = app(FetchMethodPreference::class);
+        for ($attempt = 0; $attempt < 4; $attempt++) {
+            $preference->recordAttempts('missav', 'missav.ws', [
+                ['method' => 'http', 'outcome' => 'error'],
+                ['method' => 'flaresolverr', 'outcome' => 'ok'],
+            ]);
+        }
+
+        $first = $preference->beforeFetch('missav', 'missav.ws');
+        $second = $preference->beforeFetch('missav', 'missav.ws');
+        $probe = $preference->beforeFetch('missav', 'missav.ws');
+
+        self::assertTrue($first->skipCheapMethods);
+        self::assertFalse($first->probeCheapMethods);
+        self::assertFalse($first->prefersFlaresolverr);
+        self::assertFalse($second->probeCheapMethods);
+        self::assertTrue($probe->probeCheapMethods);
+        self::assertTrue($preference->isFlaresolverrPreferredForSource('missav'));
+    }
+
+    public function test_cheap_method_is_kept_when_it_works_or_flare_never_rescues_it(): void
+    {
+        config()->set(['javmeta_queues.fetch_method_window_size' => 4, 'javmeta_queues.fetch_method_failure_threshold' => 3]);
+        $preference = app(FetchMethodPreference::class);
+        foreach ([false, true, true, false] as $httpOk) {
+            $preference->recordAttempts('works', 'a.test', [
+                ['method' => 'http', 'outcome' => $httpOk ? 'ok' : 'error'],
+                ['method' => 'flaresolverr', 'outcome' => 'ok'],
+            ]);
+        }
+        for ($attempt = 0; $attempt < 4; $attempt++) {
+            $preference->recordAttempts('dead', 'b.test', [
+                ['method' => 'curl_impersonate', 'outcome' => 'error'],
+                ['method' => 'flaresolverr', 'outcome' => 'error'],
+            ]);
+        }
+
+        self::assertFalse($preference->beforeFetch('works', 'a.test')->skipCheapMethods);
+        self::assertFalse($preference->beforeFetch('dead', 'b.test')->skipCheapMethods);
+    }
+
+    public function test_a_successful_cheap_probe_restores_the_cheap_method(): void
+    {
+        config()->set(['javmeta_queues.fetch_method_window_size' => 2, 'javmeta_queues.fetch_method_failure_threshold' => 2]);
+        $preference = app(FetchMethodPreference::class);
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $preference->recordAttempts('missav', 'missav.ws', [
+                ['method' => 'http', 'outcome' => 'error'],
+                ['method' => 'flaresolverr', 'outcome' => 'ok'],
+            ]);
+        }
+        self::assertTrue($preference->beforeFetch('missav', 'missav.ws')->skipCheapMethods);
+
+        $preference->recordAttempts('missav', 'missav.ws', [['method' => 'http', 'outcome' => 'ok']]);
+
+        self::assertFalse($preference->beforeFetch('missav', 'missav.ws')->skipCheapMethods);
+    }
 }

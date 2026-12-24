@@ -131,7 +131,8 @@ feed pool hands out work: a source may have at most `floor(queue.pacing_horizon_
 horizon 60 seconds), and its jobs are delayed so that they start one gap apart. Rows that are still claimed from an
 earlier run count against the budget. The gap adapts to the answers of the site: rate limits, blocks and challenges
 double it up to `queue.gap_blocked_max_seconds` (default 600), or the override `max` for an overridden source; timeouts and network errors raise it by half up to the
-source maximum; parse and not-found errors do not change it; every success lowers it by 10 percent of the distance to
+source maximum; parse and not-found errors, including a page that was fetched fine but failed our own normalization
+(`normalization_failed`, `parse_failed`, `normalizer_missing`), do not change it (the detail and performer jobs pass that code to the throttle; parse-drift events and failure alerts are unchanged); every success lowers it by 10 percent of the distance to
 its minimum. The current adaptive gap is in `crawler:sources`, the status API and the metric `javmeta_source_gap_seconds`.
 
 `crawl.source_gap_overrides` is a database setting on Cài đặt → Vòng lặp crawl.
@@ -353,6 +354,17 @@ a successful Playwright probe restores that order immediately, and an expired
 preference gets another probe on the next request. The probe reuses the current
 crawl job. It does not enqueue another request, and the existing source gap and
 `SourceThrottle` continue to pace each source.
+
+Cheap methods (`http`, `curl_impersonate`) are learned the same way in their own
+window, with the same size, threshold, preference TTL and probe interval. When
+the cheap methods fail at least the threshold of the last window and FlareSolverr
+has succeeded in its window, the cheap methods move to the end of the chain (they
+stay as a last resort, so a FlareSolverr outage still falls back to them) and the
+chain goes straight to FlareSolverr. Every 10th request uses the manifest order
+again as a probe; any successful cheap attempt clears the preference at once.
+A source where a cheap method mostly works, or where FlareSolverr does not rescue
+the failures, keeps the manifest order, so the shared FlareSolverr service only
+receives sources that need it.
 
 `timeouts.playwright_seconds` (25 seconds by default) limits the Playwright
 handler's browser-service request independently of the overall fetch deadline.
