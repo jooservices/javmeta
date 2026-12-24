@@ -4,6 +4,17 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [1.4.2] - 2026-12-23
+
+### Fixed
+
+- Crawl workers that save movies with the same or look-alike performers at the same time no longer deadlock in PostgreSQL. Performers are marked for review after the movie transaction has committed, one row per statement and only when they are not marked yet; the known cast is locked in id order; and a save the database still cancels is run again up to three times before the job fails (JOOXCR-757).
+- Claiming a crawl row no longer reads the whole `crawl_queue` table to count the claimed rows: they have their own partial index (JOOXCR-757).
+
+### Database migrations
+
+- `2026_12_23_000001_add_crawl_queue_claimed_index` adds `crawl_queue_claimed_source_lane_idx` with `CREATE INDEX CONCURRENTLY`; it changes no data and does not block the crawl. Rollback: `DROP INDEX CONCURRENTLY IF EXISTS crawl_queue_claimed_source_lane_idx`, or leave the index in place, because v1.4.1 works with it.
+
 ## [1.4.1] - 2026-12-23
 
 ### Added

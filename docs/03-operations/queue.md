@@ -146,6 +146,9 @@ slots in shared Redis so sub-second overrides are kept when same-source jobs
 become ready together. Inspect the source definition, override, effective bounds and current adaptive value with
 `php artisan crawler:source-gap [slug] [--json]`.
 
+The per-source limit checks of a claim count the claimed rows through the partial index
+`crawl_queue_claimed_source_lane_idx` on `(source_slug, claimed_lane)` for claimed rows.
+
 The PostgreSQL claim path also has the partial index
 `crawl_queue_pending_kind_id_idx` on `(kind, id)` for pending rows. Its migration
 uses `CREATE INDEX CONCURRENTLY IF NOT EXISTS`; a valid index already present is

@@ -33,6 +33,7 @@ final class MigrationsTest extends BaseTestCase
         $migration = require database_path('migrations/2026_11_02_000002_add_crawl_queue_pending_kind_index.php');
         $migration->up();
         $this->assertPendingKindIndex();
+        $this->assertClaimedIndexServesTheClaimLimits();
         foreach (['movies', 'movie_sources', 'movie_observations', 'performers', 'performer_sources', 'performer_identity_events', 'performer_identity_reviews', 'performer_identity_event_movie_links', 'crawl_queue', 'sources'] as $table) {
             self::assertTrue(Schema::hasTable($table), "missing table {$table}");
         }
@@ -68,6 +69,7 @@ final class MigrationsTest extends BaseTestCase
         self::assertFalse(Schema::hasTable('notification_templates'));
         self::assertFalse(Schema::hasTable('notification_template_revisions'));
         self::assertNull(DB::selectOne('SELECT to_regclass(?) AS index_name', ['crawl_queue_pending_kind_id_idx'])?->index_name);
+        self::assertNull(DB::selectOne('SELECT to_regclass(?) AS index_name', ['crawl_queue_claimed_source_lane_idx'])?->index_name);
 
         DB::table('crawl_queue')->insert([
             'source_slug' => 'legacy-source',
@@ -90,6 +92,7 @@ final class MigrationsTest extends BaseTestCase
 
         self::assertSame(0, Artisan::call('migrate', ['--force' => true]), Artisan::output());
         $this->assertPendingKindIndex();
+        $this->assertClaimedIndexServesTheClaimLimits();
         $legacyRow = DB::table('crawl_queue')->where('source_slug', 'legacy-source')->first();
         self::assertSame('legacy_unclassified', $legacyRow?->error_code);
         self::assertSame('Failure reason not recorded before JAVM-37.', $legacyRow?->last_error);
@@ -123,13 +126,28 @@ final class MigrationsTest extends BaseTestCase
         self::assertSame(0, Artisan::call('migrate:reset', ['--force' => true]), Artisan::output());
         self::assertFalse(Schema::hasTable('movies'));
         self::assertNull(DB::selectOne('SELECT to_regclass(?) AS index_name', ['crawl_queue_pending_kind_id_idx'])?->index_name);
+        self::assertNull(DB::selectOne('SELECT to_regclass(?) AS index_name', ['crawl_queue_claimed_source_lane_idx'])?->index_name);
 
         self::assertSame(0, Artisan::call('migrate', ['--force' => true]), Artisan::output());
         self::assertTrue(Schema::hasTable('movies'));
         self::assertTrue(Schema::hasTable('notification_templates'));
         self::assertSame(count(app(NotificationRegistry::class)->all()), app(NotificationTemplateService::class)->count());
         $this->assertPendingKindIndex();
+        $this->assertClaimedIndexServesTheClaimLimits();
         $this->verifyPeriodicReportMigration();
+    }
+
+    /** JOOXCR-757: the per-source limit check of every claim must not read the whole queue. */
+    private function assertClaimedIndexServesTheClaimLimits(): void
+    {
+        $index = DB::selectOne(
+            'SELECT i.indisvalid AS valid, pg_get_indexdef(i.indexrelid) AS definition FROM pg_index AS i WHERE i.indexrelid = to_regclass(?)',
+            ['crawl_queue_claimed_source_lane_idx'],
+        );
+
+        self::assertNotNull($index);
+        self::assertTrue((bool) $index->valid);
+        self::assertStringContainsString("(source_slug, claimed_lane) WHERE (status = 'claimed'::text)", (string) $index->definition);
     }
 
     private function assertPendingKindIndex(): void
