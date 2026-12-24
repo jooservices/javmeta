@@ -138,6 +138,13 @@ new page retries, and never skips pages. Keep the cache on deploys (`optimize:cl
 ended before the last page, `ended` (`known_pages` or `repeating_pages`). Listing page counts in the coverage report describe the
 current pass only.
 
+A source that sets `skip_codeless_items` (JAVMenu) queues no detail row for a listing item whose movie code is null or empty:
+the `JAVC-XXXXXXXX` cards are another kind of page, and their detail request always failed with `normalization_failed`, costing one
+source gap each. The listing event then carries `skipped_codeless`, the number skipped on that page. A skipped item is neither new
+nor known: it adds nothing to `new_items` or to the known-item counts that end a pass (the event's `items` still counts every card), because it has no queue row to be
+known by and counting it would end a pass on pages that merely carry such cards. A page that shows nothing but skipped items is
+also not treated as a repeat of the page before, so the pass still follows its next page link. Rows that already exist or failed are left alone.
+
 ## Movies stored from a listing page
 
 A source that sets `store_listed_movies` in `config/javmeta_sources.php` stores the movies of a listing page as soon as
