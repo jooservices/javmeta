@@ -12,6 +12,7 @@ use App\Models\MovieSource;
 use App\Models\Source;
 use App\Observability\MetricStreams;
 use App\Services\Archive\MongoArchiveWriteHealth;
+use App\Services\Crawl\CrawlQueueCensus;
 use App\Services\Crawl\FetchMethodPreference;
 use App\Services\Health\CrawlDispatchHeartbeat;
 use App\Services\Report\NodeSampleAggregator;
@@ -214,7 +215,7 @@ final class PublishMetricsCommandTest extends TestCase
         ]);
         $method = new ReflectionMethod(PublishMetricsCommand::class, 'queueMetrics');
         /** @var list<array{name: string, value: float|int, labels?: array<string, string>}> $points */
-        $points = $method->invoke(app(PublishMetricsCommand::class));
+        $points = $method->invoke(app(PublishMetricsCommand::class), new CrawlQueueCensus());
         $retryPoints = collect($points)->whereIn('name', [
             'javmeta_retry_pending', 'javmeta_retry_success_total', 'javmeta_retry_failed_permanent_total',
         ]);
@@ -251,7 +252,7 @@ final class PublishMetricsCommandTest extends TestCase
 
         $method = new ReflectionMethod(PublishMetricsCommand::class, 'queueMetrics');
         /** @var list<array{name: string, value: float|int, labels?: array<string, string>}> $points */
-        $points = $method->invoke(app(PublishMetricsCommand::class));
+        $points = $method->invoke(app(PublishMetricsCommand::class), new CrawlQueueCensus());
         $byLevel = collect($points)->where('name', MetricStreams::NAMES['crawl_queue_priority_depth'])
             ->mapWithKeys(static fn(array $point): array => [$point['labels']['priority'] . ':' . $point['labels']['state'] => $point['value']])
             ->all();
@@ -276,7 +277,7 @@ final class PublishMetricsCommandTest extends TestCase
 
         $method = new ReflectionMethod(PublishMetricsCommand::class, 'queueMetrics');
         /** @var list<array{name: string, value: float|int, labels?: array<string, string>}> $points */
-        $points = $method->invoke(app(PublishMetricsCommand::class));
+        $points = $method->invoke(app(PublishMetricsCommand::class), new CrawlQueueCensus());
         $normal = collect($points)->where('name', MetricStreams::NAMES['crawl_queue_priority_depth'])
             ->filter(static fn(array $point): bool => $point['labels']['priority'] === 'normal')
             ->mapWithKeys(static fn(array $point): array => [$point['labels']['state'] => $point['value']])->all();
@@ -298,7 +299,7 @@ final class PublishMetricsCommandTest extends TestCase
 
         $method = new ReflectionMethod(PublishMetricsCommand::class, 'coverageMetrics');
         /** @var list<array{name: string, value: float|int, labels?: array<string, string>}> $points */
-        $points = $method->invoke(app(PublishMetricsCommand::class));
+        $points = $method->invoke(app(PublishMetricsCommand::class), new CrawlQueueCensus());
         $value = static function (string $name, string $source) use ($points): float|int|null {
             foreach ($points as $point) {
                 if ($point['name'] === MetricStreams::NAMES[$name] && ($point['labels']['source_slug'] ?? null) === $source) {

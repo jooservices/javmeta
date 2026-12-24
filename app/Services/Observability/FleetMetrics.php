@@ -6,6 +6,7 @@ namespace App\Services\Observability;
 
 use App\Models\CrawlQueue;
 use App\Observability\MetricStreams;
+use App\Services\Crawl\CrawlQueueCensus;
 use App\Repositories\ObservabilityServiceRepository;
 use Illuminate\Database\Query\Builder;
 use Carbon\CarbonImmutable;
@@ -82,18 +83,14 @@ final class FleetMetrics
     }
 
     /** @return list<Point> */
-    public function queue(): array
+    public function queue(?CrawlQueueCensus $census = null): array
     {
         $points = [];
-        $rows = $this->tables('crawl_queue')
-            ->selectRaw("COALESCE(claimed_lane, 'unclaimed') AS lane, kind, status, COUNT(*) AS total")
-            ->groupBy('lane', 'kind', 'status')
-            ->get();
-        foreach ($rows as $row) {
+        foreach (($census ?? new CrawlQueueCensus())->byLaneKindStatus() as $row) {
             $points[] = [
                 'name' => MetricStreams::NAMES['crawl_queue_by_lane_kind'],
-                'value' => (int) $row->total,
-                'labels' => ['lane' => (string) $row->lane, 'kind' => (string) $row->kind, 'status' => (string) $row->status],
+                'value' => $row['total'],
+                'labels' => ['lane' => $row['lane'], 'kind' => $row['kind'], 'status' => $row['status']],
             ];
         }
 

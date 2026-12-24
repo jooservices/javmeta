@@ -31,12 +31,13 @@ final class SourceCoverage
     /**
      * @return list<array{source_slug: string, listing_discovered: int, listing_crawled: int, detail_pending: int, detail_done: int, rows_open: int, pages_per_day: int, days_to_complete: float|null, last_new_item_age_seconds: int|null, verdict: string}>
      */
-    public function report(?string $source = null): array
+    public function report(?string $source = null, ?CrawlQueueCensus $census = null): array
     {
         $now = CarbonImmutable::now();
-        $counts = $this->stats->coverageCountsBySource();
+        $census ??= new CrawlQueueCensus($this->stats);
+        $counts = $census->coverageBySource();
         $lastNew = $this->stats->lastNewItemBySource($now->subDays($this->days()));
-        $open = $this->stats->openRowsBySource();
+        $open = $census->openBySource();
         $read = $this->stats->pagesReadBySource($now->subDay());
         $rows = [];
         foreach ($this->sources->enabledSlugs() as $slug) {
