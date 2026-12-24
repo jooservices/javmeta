@@ -155,6 +155,21 @@ one request every 4 seconds, so reading each detail page alone takes about 9 day
   `createOrFirst` and locked before its first referencing row, and the performer is read after its row is held.
   `tests/Integration/ListedMovieConcurrencyTest.php` runs four processes against each other and requires no failure and no deadlock.
 
+### Which sources may store from a card (JOOXCR-767)
+
+A source gets the flag only when every card of every captured listing fixture drafts a movie with the product code the card
+carries, never one derived from a title (`tests/Feature/Crawl/ListedMovieSourcesTest.php`; a card without a code drafts nothing).
+
+- `caribbeancom` (20 cards) and `caribbeancompr` (40 cards): every card drafts. The code is the site's movie id, which is the id of
+  the movie page and is the same id the detail page uses, so the detail page completes the stored movie. The cards have a title; the
+  date (Caribbeancom only) and the cast (Caribbeancom only) are written when shown and never as a null; a PR movie waits for its
+  detail page for date and cast, as every card-stored movie waits for its cover.
+- `javmenu` stays off: of 23 cards of `list-censored-page2.html`, 17 are `JAVC-` cards of another kind (no product code). 16 are
+  skipped, but `JAVC-KAWOZX22` drafts the invented code `KAWOZX-22` and would store a movie that does not exist.
+- `javbus` stays off: the adapter derives the code from the URL and the title and ignores the code shown on the card, so
+  `J-99007_2026-09-09` is stored as that code (the card shows `J-99007`), and `INSTV-732` gets the title `/ 2026-09-09`. Both need a
+  CrawlerX change first (read the card's own code, and an empty title as none).
+
 JAV Database also sets `listing_items_terminal`: CrawlerX has no detail type for its movie URLs. The listing job stores each card
 and creates no movie detail queue row, so the feeder cannot claim one. For this source only, the listing pass uses the store result's
 `new` count to decide whether a page found new items. `persistCard` reports a movie as known only after this source has recorded it;

@@ -62,6 +62,18 @@ final class CatalogueFilters
         return $c;
     }
 
+    /** @param array<string, mixed> $query whether movies() would narrow the catalogue */
+    public function filtersMovies(array $query): bool
+    {
+        return $this->hasAny($query, [...self::MOVIE_KEYS, ...self::PERFORMER_KEYS], []);
+    }
+
+    /** @param array<string, mixed> $query whether performers() would narrow the performers */
+    public function filtersPerformers(array $query): bool
+    {
+        return $this->hasAny($query, ['q', ...self::PERFORMER_KEYS, ...self::PERFORMER_MOVIE_KEYS], []);
+    }
+
     /**
      * @param array<string, mixed> $query
      * @param list<string> $omit
