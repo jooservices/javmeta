@@ -12,6 +12,7 @@ use App\Models\CrawlEvent;
 use App\Models\CrawlQueue;
 use App\Models\Source;
 use App\Services\Crawl\FetchAttemptRecorder;
+use App\Services\Crawl\ListedMovieStore;
 use App\Services\Crawl\ListingPageRecorder;
 use App\Services\Crawl\SourceActivityRecorder;
 use App\Services\Crawl\SourceThrottle;
@@ -22,6 +23,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Bus\Queueable;
 use Illuminate\Queue\SerializesModels;
+use JOOservices\CrawlerX\Dto\CrawlListResultDto;
 
 final class FetchListingJob implements ShouldQueue
 {
@@ -85,5 +87,15 @@ final class FetchListingJob implements ShouldQueue
         $activity->recordSuccess($source);
         $throttle->onSuccess($source, $latencySampleId);
         $this->markDone($row);
+        $this->storeMovies($row, $list);
+    }
+
+    /** Runs after the page is finished: a worker that is killed here loses only movies whose detail pages are queued, not the page. */
+    private function storeMovies(CrawlQueue $row, CrawlListResultDto $list): void
+    {
+        $movies = app(ListedMovieStore::class);
+        if ($list->entityType === 'movie' && $movies->supports($row->source_slug)) {
+            $this->recordEvent($row->source_slug, 'listed_movies_stored', $row->url, $movies->store($row->source_slug, $list));
+        }
     }
 }
