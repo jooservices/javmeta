@@ -4,6 +4,17 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [1.6.0] - 2026-12-24
+
+### Added
+
+- Sources that set `store_listed_movies` (avwiki) store each movie as soon as a listing page shows it, so 20 movies cost one request instead of twenty-one. The detail page stays queued and adds the cover and the gallery. A listing job and a detail job that meet at the same new movie both succeed (JOOXCR-763).
+- Full catalogue listings are seeded for Caribbeancom (`/eng/listpages/all1.htm`, 214 pages) and JAVMenu (`/uncensored`, 3,009 pages) (JOOXCR-762).
+
+### Database migrations
+
+None. Rolling back to v1.5.0 needs no schema change.
+
 ## [1.5.0] - 2026-12-24
 
 ### Added
