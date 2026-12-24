@@ -12,6 +12,8 @@ final class FetchMethodPreference
 {
     private const PLAYWRIGHT_METHODS = ['playwright', 'playwright_stealth', 'chrome_stealth'];
 
+    private const CHEAP_METHODS = ['http', 'curl_impersonate'];
+
     public function beforeFetch(string $sourceSlug, string $host): FetchMethodPreferenceDecision
     {
         $host = $this->normalizeHost($host);
@@ -25,17 +27,29 @@ final class FetchMethodPreference
             $decision = $this->withLock($key, function () use ($key): FetchMethodPreferenceDecision {
                 $state = $this->state($key);
                 $now = now()->getTimestamp();
-                if ($state['preferred_until'] <= $now) {
-                    return new FetchMethodPreferenceDecision(false, false);
+                $interval = max(1, (int) config('javmeta_queues.fetch_method_probe_interval', 10));
+
+                $prefersFlaresolverr = $state['preferred_until'] > $now;
+                $probePlaywright = false;
+                if ($prefersFlaresolverr) {
+                    $requests = $state['requests_since_probe'] + 1;
+                    $probePlaywright = $requests >= $interval;
+                    $state['requests_since_probe'] = $probePlaywright ? 0 : $requests;
                 }
 
-                $interval = max(1, (int) config('javmeta_queues.fetch_method_probe_interval', 10));
-                $requests = $state['requests_since_probe'] + 1;
-                $probe = $requests >= $interval;
-                $state['requests_since_probe'] = $probe ? 0 : $requests;
-                $this->saveState($key, $state);
+                $skipCheap = $state['cheap_skip_until'] > $now;
+                $probeCheap = false;
+                if ($skipCheap) {
+                    $requests = $state['cheap_requests_since_probe'] + 1;
+                    $probeCheap = $requests >= $interval;
+                    $state['cheap_requests_since_probe'] = $probeCheap ? 0 : $requests;
+                }
 
-                return new FetchMethodPreferenceDecision(true, $probe);
+                if ($prefersFlaresolverr || $skipCheap) {
+                    $this->saveState($key, $state);
+                }
+
+                return new FetchMethodPreferenceDecision($prefersFlaresolverr, $probePlaywright, $skipCheap, $probeCheap);
             });
 
             return $decision ?? new FetchMethodPreferenceDecision(false, false);
@@ -60,6 +74,7 @@ final class FetchMethodPreference
                 $windowSize = max(1, (int) config('javmeta_queues.fetch_method_window_size', 10));
                 $now = now()->getTimestamp();
                 $playwrightSucceeded = false;
+                $cheapSucceeded = false;
                 $changed = false;
 
                 foreach ($attempts as $attempt) {
@@ -78,6 +93,7 @@ final class FetchMethodPreference
                     $state[$bucket][] = ['succeeded' => $succeeded, 'recorded_at' => $now];
                     $state[$bucket] = array_slice($state[$bucket], -$windowSize);
                     $playwrightSucceeded = $playwrightSucceeded || ($bucket === 'playwright' && $succeeded);
+                    $cheapSucceeded = $cheapSucceeded || ($bucket === 'cheap' && $succeeded);
                     $changed = true;
                 }
 
@@ -91,6 +107,14 @@ final class FetchMethodPreference
                 } elseif ($state['preferred_until'] <= $now && $this->shouldPreferFlaresolverr($state, $windowSize)) {
                     $state['preferred_until'] = $now + max(1, (int) config('javmeta_queues.fetch_method_preference_ttl_seconds', 21600));
                     $state['requests_since_probe'] = 0;
+                }
+
+                if ($cheapSucceeded) {
+                    $state['cheap_skip_until'] = 0;
+                    $state['cheap_requests_since_probe'] = 0;
+                } elseif ($state['cheap_skip_until'] <= $now && $this->shouldSkipCheapMethods($state, $windowSize)) {
+                    $state['cheap_skip_until'] = $now + max(1, (int) config('javmeta_queues.fetch_method_preference_ttl_seconds', 21600));
+                    $state['cheap_requests_since_probe'] = 0;
                 }
 
                 $this->rememberHost($sourceSlug, $host);
@@ -116,7 +140,9 @@ final class FetchMethodPreference
                 }
 
                 $state = Cache::get($this->stateKey($sourceSlug, $host));
-                if (is_array($state) && (int) ($state['preferred_until'] ?? 0) > $now) {
+                if (is_array($state)
+                    && max((int) ($state['preferred_until'] ?? 0), (int) ($state['cheap_skip_until'] ?? 0)) > $now
+                ) {
                     return true;
                 }
             }
@@ -127,7 +153,7 @@ final class FetchMethodPreference
         return false;
     }
 
-    /** @param array{playwright: list<array{succeeded: bool, recorded_at: int}>, flaresolverr: list<array{succeeded: bool, recorded_at: int}>, preferred_until: int, requests_since_probe: int} $state */
+    /** @param array{playwright: list<array{succeeded: bool, recorded_at: int}>, flaresolverr: list<array{succeeded: bool, recorded_at: int}>, cheap: list<array{succeeded: bool, recorded_at: int}>, preferred_until: int, requests_since_probe: int, cheap_skip_until: int, cheap_requests_since_probe: int} $state */
     private function shouldPreferFlaresolverr(array $state, int $windowSize): bool
     {
         if (count($state['playwright']) < $windowSize || count($state['flaresolverr']) === 0) {
@@ -148,8 +174,34 @@ final class FetchMethodPreference
         return $failures >= $threshold && $flaresolverrSucceeded;
     }
 
+    /** @param array{cheap: list<array{succeeded: bool, recorded_at: int}>, flaresolverr: list<array{succeeded: bool, recorded_at: int}>} $state */
+    private function shouldSkipCheapMethods(array $state, int $windowSize): bool
+    {
+        if (count($state['cheap']) < $windowSize) {
+            return false;
+        }
+
+        $threshold = max(1, min($windowSize, (int) config('javmeta_queues.fetch_method_failure_threshold', 8)));
+        $failures = count(array_filter(
+            $state['cheap'],
+            static fn(array $attempt): bool => ! $attempt['succeeded'],
+        ));
+
+        // FlareSolverr is shared: only a source where it keeps rescuing the failed cheap fetches is sent there first.
+        $flaresolverrSucceeded = array_filter(
+            $state['flaresolverr'],
+            static fn(array $attempt): bool => $attempt['succeeded'],
+        ) !== [];
+
+        return $failures >= $threshold && $flaresolverrSucceeded;
+    }
+
     private function bucket(string $method): ?string
     {
+        if (in_array($method, self::CHEAP_METHODS, true)) {
+            return 'cheap';
+        }
+
         if (in_array($method, self::PLAYWRIGHT_METHODS, true)) {
             return 'playwright';
         }
@@ -178,7 +230,7 @@ final class FetchMethodPreference
         });
     }
 
-    /** @return array{playwright: list<array{succeeded: bool, recorded_at: int}>, flaresolverr: list<array{succeeded: bool, recorded_at: int}>, preferred_until: int, requests_since_probe: int} */
+    /** @return array{playwright: list<array{succeeded: bool, recorded_at: int}>, flaresolverr: list<array{succeeded: bool, recorded_at: int}>, cheap: list<array{succeeded: bool, recorded_at: int}>, preferred_until: int, requests_since_probe: int, cheap_skip_until: int, cheap_requests_since_probe: int} */
     private function state(string $key): array
     {
         $state = Cache::get($key, []);
@@ -187,12 +239,15 @@ final class FetchMethodPreference
         return [
             'playwright' => $this->recentAttempts($state['playwright'] ?? null, $windowStartedAt),
             'flaresolverr' => $this->recentAttempts($state['flaresolverr'] ?? null, $windowStartedAt),
+            'cheap' => $this->recentAttempts($state['cheap'] ?? null, $windowStartedAt),
             'preferred_until' => is_int($state['preferred_until'] ?? null) ? $state['preferred_until'] : 0,
             'requests_since_probe' => is_int($state['requests_since_probe'] ?? null) ? $state['requests_since_probe'] : 0,
+            'cheap_skip_until' => is_int($state['cheap_skip_until'] ?? null) ? $state['cheap_skip_until'] : 0,
+            'cheap_requests_since_probe' => is_int($state['cheap_requests_since_probe'] ?? null) ? $state['cheap_requests_since_probe'] : 0,
         ];
     }
 
-    /** @param array{playwright: list<array{succeeded: bool, recorded_at: int}>, flaresolverr: list<array{succeeded: bool, recorded_at: int}>, preferred_until: int, requests_since_probe: int} $state */
+    /** @param array{playwright: list<array{succeeded: bool, recorded_at: int}>, flaresolverr: list<array{succeeded: bool, recorded_at: int}>, cheap: list<array{succeeded: bool, recorded_at: int}>, preferred_until: int, requests_since_probe: int, cheap_skip_until: int, cheap_requests_since_probe: int} $state */
     private function saveState(string $key, array $state): void
     {
         $ttl = max(

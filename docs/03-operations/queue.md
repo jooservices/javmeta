@@ -354,6 +354,17 @@ preference gets another probe on the next request. The probe reuses the current
 crawl job. It does not enqueue another request, and the existing source gap and
 `SourceThrottle` continue to pace each source.
 
+Cheap methods (`http`, `curl_impersonate`) are learned the same way in their own
+window, with the same size, threshold, preference TTL and probe interval. When
+the cheap methods fail at least the threshold of the last window and FlareSolverr
+has succeeded in its window, the cheap methods move to the end of the chain (they
+stay as a last resort, so a FlareSolverr outage still falls back to them) and the
+chain goes straight to FlareSolverr. Every 10th request uses the manifest order
+again as a probe; any successful cheap attempt clears the preference at once.
+A source where a cheap method mostly works, or where FlareSolverr does not rescue
+the failures, keeps the manifest order, so the shared FlareSolverr service only
+receives sources that need it.
+
 `timeouts.playwright_seconds` (25 seconds by default) limits the Playwright
 handler's browser-service request independently of the overall fetch deadline.
 The browser-services config endpoint publishes the lower of this cap and
