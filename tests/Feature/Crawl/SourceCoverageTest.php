@@ -11,6 +11,7 @@ use App\Models\Source;
 use App\Services\Crawl\SourceCoverage;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 final class SourceCoverageTest extends TestCase
@@ -120,6 +121,36 @@ final class SourceCoverageTest extends TestCase
         self::assertSame('unknown', $this->report('alpha')['verdict']);
     }
 
+    public function test_the_days_to_complete_divide_the_open_rows_of_every_kind_by_the_pages_read_in_the_last_day(): void
+    {
+        $this->source('alpha');
+        $this->source('beta');
+        $this->rows('alpha', 'listing', ['pending' => 5, 'done' => 7]);
+        $this->rows('alpha', 'detail', ['pending' => 10, 'retry_pending' => 5, 'failed' => 9]);
+        $this->rows('alpha', 'performer_detail', ['pending' => 9, 'claimed' => 1]);
+        $this->fetched('alpha', hoursAgo: 1, ok: 6, method: 'http');
+        $this->fetched('alpha', hoursAgo: 24, ok: 6, method: 'flaresolverr');
+        $this->fetched('alpha', hoursAgo: 25, ok: 500);
+        $this->fetched('beta', hoursAgo: 1, ok: 500);
+
+        $row = $this->report('alpha');
+
+        self::assertSame(30, $row['rows_open']);
+        self::assertSame(12, $row['pages_per_day']);
+        self::assertSame(2.5, $row['days_to_complete']);
+    }
+
+    public function test_the_days_to_complete_are_unknown_without_a_page_read_and_zero_without_open_work(): void
+    {
+        $this->source('stopped');
+        $this->rows('stopped', 'detail', ['pending' => 1]);
+        $this->source('finished');
+        $this->rows('finished', 'detail', ['done' => 1]);
+
+        self::assertNull($this->report('stopped')['days_to_complete']);
+        self::assertSame(0.0, $this->report('finished')['days_to_complete']);
+    }
+
     public function test_only_enabled_sources_are_reported_and_one_source_can_be_asked_for(): void
     {
         $this->source('alpha');
@@ -153,6 +184,11 @@ final class SourceCoverageTest extends TestCase
                 ]);
             }
         }
+    }
+
+    private function fetched(string $slug, int $hoursAgo, int $ok, string $method = 'http'): void
+    {
+        DB::table('crawl_stats_hourly')->insert(['hour_at' => now()->subHours($hoursAgo), 'source_slug' => $slug, 'lane' => 'direct', 'method' => $method, 'attempts' => $ok + 3, 'ok' => $ok]);
     }
 
     /** A movie that this source stored first, seen for the first time the given number of hours ago. */

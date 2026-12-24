@@ -23,6 +23,8 @@ final class MetricStreams
         'crawl_coverage_listing_crawled' => self::PREFIX . 'crawl_coverage_listing_crawled',
         'crawl_coverage_detail_pending' => self::PREFIX . 'crawl_coverage_detail_pending',
         'crawl_coverage_detail_done' => self::PREFIX . 'crawl_coverage_detail_done',
+        'crawl_coverage_rows_open' => self::PREFIX . 'crawl_coverage_rows_open',
+        'crawl_coverage_days_to_complete' => self::PREFIX . 'crawl_coverage_days_to_complete',
         'crawl_coverage_last_new_item_age_seconds' => self::PREFIX . 'crawl_coverage_last_new_item_age_seconds',
         'crawl_coverage_exhausted' => self::PREFIX . 'crawl_coverage_exhausted',
         'catalog_source_records' => self::PREFIX . 'catalog_source_records',

@@ -21,6 +21,19 @@ final class RecrawlIncompleteCommandTest extends TestCase
         $this->travelTo('2026-11-02T12:34:00Z');
     }
 
+    public function test_movies_stored_from_a_card_without_a_detail_page_do_not_use_up_the_batch(): void
+    {
+        foreach (range(1, 4) as $number) {
+            $card = Movie::factory()->create(['completeness_tier' => 2]);
+            MovieCode::factory()->create(['movie_id' => $card->id, 'source_slug' => 'javdatabase', 'source_url' => 'https://www.javdatabase.com/movies/card-' . $number . '/', 'crawled_at' => now()->subDays(30)]);
+        }
+        [, $row] = $this->movieWithDoneRow(tier: 1, crawledDaysAgo: 8);
+
+        $this->artisan('crawler:recrawl-incomplete --limit=1')->expectsOutputToContain('Queued 1')->assertSuccessful();
+
+        $this->assertSame(CrawlQueue::STATUS_PENDING, $row->refresh()->status);
+    }
+
     public function test_an_incomplete_movie_is_queued_again_after_seven_days(): void
     {
         [$movie, $row] = $this->movieWithDoneRow(tier: 1, crawledDaysAgo: 8);

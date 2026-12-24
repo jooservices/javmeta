@@ -93,6 +93,10 @@ return [
             'gap_seconds_min' => 5,
             'gap_seconds_max' => 45,
             'performer_listing_urls' => ['https://www.javdatabase.com/idols/'],
+            // JOOXCR-345: CrawlerX has no movie listing or movie page for this site, but each performer page shows 18 movie
+            // cards with a code and a title; they are stored as they are and `?ipage=N` holds the rest of the list.
+            'performer_movies' => ['further_page_parameter' => 'ipage'],
+            'normalize' => ['title_locale' => 'en'],
         ],
         'javlibrary' => [
             'name' => 'JAVLibrary',
@@ -102,7 +106,13 @@ return [
             'gap_seconds_min' => 5,
             'gap_seconds_max' => 45,
             'movie_listing_urls' => ['https://www.javlibrary.com/en/vl_newrelease.php'],
-            'performer_listing_urls' => ['https://www.javlibrary.com/en/star_list.php'],
+            // JOOXCR-345: vl_newrelease.php ends at page 25, so the catalog is reached through the performers of every letter.
+            'performer_listing_urls' => [
+                'https://www.javlibrary.com/en/star_list.php',
+                ...array_map(static fn(string $letter): string => 'https://www.javlibrary.com/en/star_list.php?prefix=' . $letter, range('A', 'Z')),
+            ],
+            // mode=2 is the option "everything (by date)" of the performer page; the listing queues 20 movies per request.
+            'performer_movies' => ['listing_url' => 'https://www.javlibrary.com/en/vl_star.php?&mode=2&s={id}'],
             'normalize' => ['title_locale' => 'en'],
         ],
         'javbus' => [

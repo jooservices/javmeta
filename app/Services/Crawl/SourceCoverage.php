@@ -10,7 +10,8 @@ use Carbon\CarbonImmutable;
 
 /**
  * Per-source coverage: how many listing pages were found and crawled, how many detail rows are pending and done, and how long ago
- * the source last stored a new movie, with a verdict on whether those figures prove the source exhausted.
+ * the source last stored a new movie, how many days the open rows take at the current speed, and a verdict on whether those
+ * figures prove the source exhausted.
  *
  * The figures come from the queue and the catalog (the first sighting of each movie); nothing new is stored.
  */
@@ -28,13 +29,15 @@ final class SourceCoverage
     ) {}
 
     /**
-     * @return list<array{source_slug: string, listing_discovered: int, listing_crawled: int, detail_pending: int, detail_done: int, last_new_item_age_seconds: int|null, verdict: string}>
+     * @return list<array{source_slug: string, listing_discovered: int, listing_crawled: int, detail_pending: int, detail_done: int, rows_open: int, pages_per_day: int, days_to_complete: float|null, last_new_item_age_seconds: int|null, verdict: string}>
      */
     public function report(?string $source = null): array
     {
         $now = CarbonImmutable::now();
         $counts = $this->stats->coverageCountsBySource();
         $lastNew = $this->stats->lastNewItemBySource($now->subDays($this->days()));
+        $open = $this->stats->openRowsBySource();
+        $read = $this->stats->pagesReadBySource($now->subDay());
         $rows = [];
         foreach ($this->sources->enabledSlugs() as $slug) {
             if ($source !== null && $source !== $slug) {
@@ -48,12 +51,29 @@ final class SourceCoverage
                 'listing_crawled' => $figures['listing_crawled'],
                 'detail_pending' => $figures['detail_pending'],
                 'detail_done' => $figures['detail_done'],
+                'rows_open' => $open[$slug] ?? 0,
+                'pages_per_day' => $read[$slug] ?? 0,
+                'days_to_complete' => $this->daysToComplete($open[$slug] ?? 0, $read[$slug] ?? 0),
                 'last_new_item_age_seconds' => $age,
                 'verdict' => $this->verdict($figures, $age),
             ];
         }
 
         return $rows;
+    }
+
+    /**
+     * The days the open rows take at the speed of the last 24 hours. All kinds count because they share the request gap of the
+     * source. It covers the pages found so far, so it is a lower bound while lists still lead to new pages. Null: there is open
+     * work and nothing was read in those hours, so no speed is known.
+     */
+    private function daysToComplete(int $open, int $pagesPerDay): ?float
+    {
+        return match (true) {
+            $open === 0 => 0.0,
+            $pagesPerDay === 0 => null,
+            default => $open / $pagesPerDay,
+        };
     }
 
     /**

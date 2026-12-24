@@ -298,6 +298,8 @@ final class PublishMetricsCommand extends Command
                 'crawl_coverage_listing_crawled' => $row['listing_crawled'],
                 'crawl_coverage_detail_pending' => $row['detail_pending'],
                 'crawl_coverage_detail_done' => $row['detail_done'],
+                'crawl_coverage_rows_open' => $row['rows_open'],
+                'crawl_coverage_days_to_complete' => $row['days_to_complete'] ?? -1,
                 'crawl_coverage_last_new_item_age_seconds' => $row['last_new_item_age_seconds'] ?? -1,
                 'crawl_coverage_exhausted' => $row['verdict'] === SourceCoverage::EXHAUSTED ? 1 : 0,
             ];
