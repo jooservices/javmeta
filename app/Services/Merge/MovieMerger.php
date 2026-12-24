@@ -46,9 +46,9 @@ final class MovieMerger
 
         $crawledAt = $draft->crawledAt ?? CarbonImmutable::now();
 
-        $movie = app(MovieRepository::class)->modelQuery(Movie::class)->create([
+        // A listing job and a detail job can meet at a new movie: the later one continues with the movie of the earlier one.
+        $movie = app(MovieRepository::class)->modelQuery(Movie::class)->createOrFirst(['code_normalized' => $code->value()], [
             'display_code' => $code->display(),
-            'code_normalized' => $code->value(),
             'completeness_tier' => 0,
             'needs_review' => false,
             'attrs' => [],
