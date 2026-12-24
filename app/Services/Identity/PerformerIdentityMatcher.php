@@ -240,7 +240,10 @@ final class PerformerIdentityMatcher
         );
     }
 
-    /** @param list<string> $leftCharacters @param list<string> $rightCharacters */
+    /**
+     * @param list<string> $leftCharacters
+     * @param list<string> $rightCharacters
+     */
     private function phpEditDistance(array $leftCharacters, array $rightCharacters): int
     {
         $previous = range(0, count($rightCharacters));
