@@ -58,9 +58,12 @@ final class FullCatalogueListingSeedsTest extends TestCase
         self::assertTrue($listingMatched);
     }
 
-    public function test_javdatabase_movie_seed_was_not_added_without_a_vendor_listing_type(): void
+    public function test_javdatabase_terminal_movie_listing_is_configured_without_a_detail_type(): void
     {
-        self::assertArrayNotHasKey('movie_listing_urls', config('javmeta_sources.sources.javdatabase'));
-        self::assertFalse(class_exists(\JOOservices\CrawlerX\Adapters\JavDatabase\Types\Listing::class));
+        self::assertSame(['https://www.javdatabase.com/movies/'], config('javmeta_sources.sources.javdatabase.movie_listing_urls'));
+        self::assertTrue(config('javmeta_sources.sources.javdatabase.store_listed_movies'));
+        self::assertTrue(config('javmeta_sources.sources.javdatabase.listing_items_terminal'));
+        self::assertTrue(class_exists(\JOOservices\CrawlerX\Adapters\JavDatabase\Types\Listing::class));
+        self::assertFalse(class_exists(\JOOservices\CrawlerX\Adapters\JavDatabase\Types\MovieDetail::class));
     }
 }

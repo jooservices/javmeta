@@ -30,12 +30,12 @@ final class ListingPageRecorder
     ) {}
 
     /** @return array{items: int, enqueued: int, new_items: int, pass: string, ended?: string} the detail of the crawl event */
-    public function record(CrawlQueue $row, CrawlListResultDto $list): array
+    public function record(CrawlQueue $row, CrawlListResultDto $list, ?int $terminalNewItems = null): array
     {
         $source = (string) $row->source_slug;
         $kind = (string) $row->kind;
         $chain = $this->state->chain($source, (string) $row->url);
-        [$urls, $items, $newItems, $newListings] = $this->enqueueItems($source, $list, $chain['deep']);
+        [$urls, $items, $newItems, $newListings] = $this->enqueueItems($source, $list, $chain['deep'], $terminalNewItems);
 
         $chain = $this->advance($chain, $urls, $items, $newItems, $newListings);
         $ended = $list->pagination->nextUrl === null ? null : $this->endReason($chain, $source, $kind);
@@ -66,16 +66,22 @@ final class ListingPageRecorder
      *
      * @return array{0: list<string>, 1: int, 2: int, 3: int} the distinct URLs of the page, how many are items, how many items were unknown, and how many nested listings this pass had not queued
      */
-    private function enqueueItems(string $source, CrawlListResultDto $list, bool $deep): array
+    private function enqueueItems(string $source, CrawlListResultDto $list, bool $deep, ?int $terminalNewItems): array
     {
         $urls = [];
         $items = [];
         $new = 0;
         $newListings = 0;
+        $terminal = config("javmeta_sources.sources.{$source}.listing_items_terminal") === true;
         foreach ($list->items as $item) {
             $kind = CrawlQueue::kindForNextCrawlType($item->nextCrawlType, $list->entityType);
-            $created = $this->queue->enqueue($item->url, $source, $kind)->wasRecentlyCreated;
             $urls[$item->url] = $item->url;
+            if ($terminal && $kind === CrawlQueue::KIND_DETAIL) {
+                $items[$item->url] = true;
+
+                continue;
+            }
+            $created = $this->queue->enqueue($item->url, $source, $kind)->wasRecentlyCreated;
             if (in_array($kind, self::LISTING_KINDS, true)) {
                 $newListings += $created ? 1 : 0;
                 if ($created && ! $deep) {
@@ -88,7 +94,7 @@ final class ListingPageRecorder
             $new += $created ? 1 : 0;
         }
 
-        return [array_values($urls), count($items), $new, $newListings];
+        return [array_values($urls), count($items), $terminalNewItems ?? $new, $newListings];
     }
 
     /**
@@ -120,6 +126,11 @@ final class ListingPageRecorder
     {
         if (! $chain['deep']) {
             return $chain['pages'] >= $this->limit('known_pages_limit', 3) ? self::ENDED_KNOWN : null;
+        }
+
+        // Terminal cards have no detail queue rows to count. A deep pass must follow the listing's pagination to its end.
+        if (config("javmeta_sources.sources.{$source}.listing_items_terminal") === true) {
+            return null;
         }
 
         $limit = $this->limit('repeated_pages_limit', 50);
