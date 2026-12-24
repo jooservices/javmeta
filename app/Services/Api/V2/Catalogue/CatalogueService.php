@@ -6,13 +6,23 @@ namespace App\Services\Api\V2\Catalogue;
 
 use App\Http\Api\V2\Envelope;
 use App\Repositories\Api\V2\CatalogueRepository;
+use App\Services\Api\V2\Discovery\ReadCache;
 
 /** Movie and performer lists and their facets, in the shapes of the v2 contract. */
 final class CatalogueService
 {
     private const MAX_PER_PAGE = 96;
 
-    public function __construct(private readonly CatalogueRepository $repository, private readonly Formatter $formatter) {}
+    private const MOVIE_FACETS = 'facets:movies';
+
+    private const PERFORMER_FACETS = 'facets:performers';
+
+    public function __construct(
+        private readonly CatalogueRepository $repository,
+        private readonly Formatter $formatter,
+        private readonly CatalogueFilters $filters,
+        private readonly ReadCache $cache,
+    ) {}
 
     /**
      * @param array<string, mixed> $query
@@ -74,7 +84,11 @@ final class CatalogueService
      */
     public function movieFacets(array $query): array
     {
-        return $this->repository->movieFacets($query);
+        if ($this->filters->filtersMovies($query)) {
+            return $this->repository->movieFacets($query);
+        }
+
+        return $this->cache->remember(self::MOVIE_FACETS, ReadCache::UNTIL_REFRESH_SECONDS, fn(): array => $this->repository->movieFacets([]));
     }
 
     /**
@@ -83,7 +97,18 @@ final class CatalogueService
      */
     public function performerFacets(array $query): array
     {
-        return $this->repository->performerFacets($query);
+        if ($this->filters->filtersPerformers($query)) {
+            return $this->repository->performerFacets($query);
+        }
+
+        return $this->cache->remember(self::PERFORMER_FACETS, ReadCache::UNTIL_REFRESH_SECONDS, fn(): array => $this->repository->performerFacets([]));
+    }
+
+    /** Recounts the facets of the whole catalogue, the answer every visitor without a filter gets. */
+    public function warmFacets(): void
+    {
+        $this->cache->refresh(self::MOVIE_FACETS, ReadCache::UNTIL_REFRESH_SECONDS, fn(): array => $this->repository->movieFacets([]));
+        $this->cache->refresh(self::PERFORMER_FACETS, ReadCache::UNTIL_REFRESH_SECONDS, fn(): array => $this->repository->performerFacets([]));
     }
 
     /**

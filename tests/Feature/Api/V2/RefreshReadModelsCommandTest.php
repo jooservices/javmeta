@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api\V2;
 
+use Illuminate\Support\Facades\Cache;
 use Tests\Support\Api\V2\FakeReadModelDatabase;
 
 /** xcrawler:read-models:refresh: reports a refusal cleanly (SQLite, busy lock) and prints the rows of every rebuilt table. */
@@ -32,8 +33,7 @@ final class RefreshReadModelsCommandTest extends V2TestCase
 
         $this->artisan('xcrawler:read-models:refresh')->expectsOutput('rm_performers: 5 rows')->expectsOutput('rm_movies: 7 rows')->expectsOutput('rm_perf_attr: 9 rows')->assertSuccessful();
 
-        $queries = $database->queries();
-        self::assertStringContainsString('pg_advisory_unlock', end($queries));
+        self::assertContains('SELECT pg_advisory_unlock(?)', $database->queries());
         self::assertContains('TRUNCATE rm_perf_attr', $database->statements());
     }
 
@@ -45,5 +45,19 @@ final class RefreshReadModelsCommandTest extends V2TestCase
         $this->artisan('xcrawler:read-models:refresh')->expectsOutput('boom')->assertFailed();
         $queries = $database->queries();
         self::assertStringContainsString('pg_advisory_unlock', end($queries));
+    }
+
+    public function test_a_rebuild_warms_the_cached_facets_and_catalogues_after_the_lock_is_released(): void
+    {
+        $database = FakeReadModelDatabase::install()->driver('pgsql')->lenient()->answer('pg_try_advisory_lock', [['locked' => true]]);
+        Cache::put('api-v2:facets:movies', ['genres' => 'before the rebuild'], 600);
+
+        $this->artisan('xcrawler:read-models:refresh')->assertSuccessful();
+
+        $unlocked = array_search('SELECT pg_advisory_unlock(?)', $database->queries(), true);
+        $warmed = array_filter($database->queries(), static fn(string $sql): bool => str_contains($sql, 'unnest(m.genres)'));
+        self::assertGreaterThan($unlocked, array_key_first($warmed));
+        self::assertSame([], Cache::get('api-v2:facets:movies')['genres']);
+        self::assertSame([], Cache::get('api-v2:catalog:locations'));
     }
 }

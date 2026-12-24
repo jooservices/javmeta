@@ -34,8 +34,8 @@ final class CatalogEntriesRepositoryTest extends TestCase
     public function test_entries_run_the_select_of_the_kind_and_cast_the_columns(): void
     {
         $this->fakeRows([
-            'FROM rm_movies m, unnest(m.genres) g' => [['name' => 'Drama', 'count' => '12', 'cover' => 'https://img/c.jpg'], ['name' => 'Solo', 'count' => 3, 'cover' => null]],
-            'FROM rm_performers p WHERE p.cup IS NOT NULL' => [['name' => 'D', 'count' => '8', 'cover' => 'https://img/p.jpg']],
+            'nullif(unnest(m.genres)' => [['name' => 'Drama', 'count' => '12', 'cover' => 'https://img/c.jpg'], ['name' => 'Solo', 'count' => 3, 'cover' => null]],
+            'SELECT p.cup AS name' => [['name' => 'D', 'count' => '8', 'cover' => 'https://img/p.jpg']],
         ]);
         $repository = new CatalogEntriesRepository();
 
