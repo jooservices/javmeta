@@ -34,6 +34,9 @@ final class ReadModelRefresh
             return null;
         }
 
+        // Forgotten while the rebuild runs: a failure of it or of the warming then leaves no marker that skips the retry.
+        Cache::forget(self::BUILT_FROM);
+
         $rows = $this->refresher->refresh();
         $this->warmer->warm();
 
