@@ -572,7 +572,9 @@ final class ControllerModelBoundaryTest extends TestCase
         try {
             $fixturePath = $temporaryDirectory . '/' . $fixtureFileName;
             $configPath = $temporaryDirectory . '/phpstan.neon';
-            $cachePath = $temporaryDirectory . '/cache';
+            // One cache for every analysis of this class: PHPStan reuses the parsed project and its reflection data instead of
+            // rebuilding them per case. The cache is keyed by file content, so it cannot hide a changed fixture.
+            $cachePath = $temporaryRoot . '/javmeta-controller-boundary-phpstan-cache';
             $config = sprintf(
                 "includes:\n    - %s\nparameters:\n    paths:\n        - %s\n    tmpDir: %s\n",
                 json_encode($projectRoot . '/tools/quality/phpstan-architecture.neon', JSON_THROW_ON_ERROR),
