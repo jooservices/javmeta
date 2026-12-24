@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "7638c32aad68f0af6e24a23c37c710d1",
+    "content-hash": "053864f8e1564e7ed201d304771270f1",
     "packages": [
         {
             "name": "brick/math",
@@ -1199,16 +1199,16 @@
         },
         {
             "name": "jooservices/crawlerx",
-            "version": "v1.11.0",
+            "version": "v1.11.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/jooservices/crawlerx.git",
-                "reference": "b2b8e42a408db55e1f08c93d41e5454d7ecebd4e"
+                "reference": "c540c40aa771053b56beb2a2c485997e78c020bd"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/jooservices/crawlerx/zipball/b2b8e42a408db55e1f08c93d41e5454d7ecebd4e",
-                "reference": "b2b8e42a408db55e1f08c93d41e5454d7ecebd4e",
+                "url": "https://api.github.com/repos/jooservices/crawlerx/zipball/c540c40aa771053b56beb2a2c485997e78c020bd",
+                "reference": "c540c40aa771053b56beb2a2c485997e78c020bd",
                 "shasum": ""
             },
             "require": {
@@ -1250,10 +1250,10 @@
             "description": "URL-driven crawl and parse library for JAV catalog sites.",
             "support": {
                 "issues": "https://github.com/jooservices/crawlerx/issues",
-                "source": "https://github.com/jooservices/crawlerx/tree/v1.11.0"
+                "source": "https://github.com/jooservices/crawlerx/tree/v1.11.1"
             },
-            "time": "2026-12-24T06:11:24+00:00",
-            "published-time": "2026-12-24T06:15:41+00:00"
+            "time": "2026-12-24T14:25:03+00:00",
+            "published-time": "2026-12-24T14:29:19+00:00"
         },
         {
             "name": "jooservices/dto",

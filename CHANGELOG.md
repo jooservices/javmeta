@@ -4,6 +4,16 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [1.9.1] - 2026-12-24
+
+### Changed
+
+- Require CrawlerX 1.11.1: JavBus listing cards read the code printed on the card, and JavMenu cards of another kind (`JAVC-` ids) give no product code, so a listing card can no longer carry an invented code (JOOXCR-768).
+
+### Database migrations
+
+None. Rolling back to v1.9.0 needs no schema change.
+
 ## [1.9.0] - 2026-12-24
 
 ### Added
