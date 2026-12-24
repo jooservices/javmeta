@@ -4,6 +4,16 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [1.9.2] - 2026-12-24
+
+### Changed
+
+- The test suite takes about half of its former time (summed test time 1,132 s to 585 s): the PHPStan analyses of the controller boundary test share one cache, and the polite pauses of CrawlerX (the Maker CMS date walk and the per-host gap) are recorded on a virtual clock instead of slept in tests that fake the HTTP layer. No test was removed or weakened (JOOXCR-769).
+
+### Database migrations
+
+None. No application code changed; the release carries the tests only.
+
 ## [1.9.1] - 2026-12-24
 
 ### Changed

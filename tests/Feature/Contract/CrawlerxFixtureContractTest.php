@@ -11,6 +11,7 @@ use App\Models\MovieObservation;
 use App\Models\Performer;
 use App\Models\PerformerSource;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\RecordedCrawlerxDelays;
 
 /**
  * Every live-captured crawlerx fixture (tests/Fixtures/crawlerx, synced by
@@ -47,6 +48,22 @@ final class CrawlerxFixtureContractTest extends CrawlerxContractTestCase
             CrawlQueue::KIND_LISTING, CrawlQueue::KIND_PERFORMER_LISTING => $this->assertChildrenQueued($slug),
             CrawlQueue::KIND_GALLERY => $this->assertDatabaseHas('crawl_events', ['source_slug' => $slug, 'kind' => 'gallery_parsed']),
         };
+    }
+
+    public function test_the_date_walker_still_asks_for_its_polite_gap_between_pages(): void
+    {
+        $fixture = self::crawlerxFixtures()['kawaiikawaii/dates.html'];
+        [$slug, $kind, $url, $bodyPath] = $fixture;
+        $this->source($slug);
+        $row = $this->claimedRow($slug, $url, $kind);
+        $this->respondWithFixture($url, $bodyPath);
+
+        $this->dispatchFor($row);
+
+        self::assertSame(CrawlQueue::STATUS_DONE, $row->refresh()->status, "row failed: {$row->last_error}");
+        $delays = RecordedCrawlerxDelays::all();
+        self::assertNotSame([], $delays, 'the date walker must pause before fetching the first page of a date');
+        self::assertSame([5_000_000], array_values(array_unique($delays)), 'every pause is the five second date gap');
     }
 
     public function test_every_configured_source_has_a_fixture(): void
