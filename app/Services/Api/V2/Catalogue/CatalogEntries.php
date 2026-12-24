@@ -7,14 +7,12 @@ namespace App\Services\Api\V2\Catalogue;
 use App\Http\Api\V2\Envelope;
 use App\Http\Api\V2\ProblemException;
 use App\Repositories\Api\V2\CatalogEntriesRepository;
-use Illuminate\Support\Facades\Cache;
+use App\Services\Api\V2\Discovery\ReadCache;
 use Normalizer;
 
 /** The browsable catalogues (genres, makers, series, labels, years, cups, blood types, locations): entries, script index, one entry. */
 final class CatalogEntries
 {
-    private const CACHE_SECONDS = 600;
-
     private const MAX_PER_PAGE = 200;
 
     /** The list filter each kind maps to. */
@@ -22,7 +20,7 @@ final class CatalogEntries
 
     private const SCRIPT_LABELS = ['latin' => 'Latin', 'ja' => '日本語', 'zh' => '中文', 'other' => 'Khác'];
 
-    public function __construct(private readonly CatalogEntriesRepository $repository) {}
+    public function __construct(private readonly CatalogEntriesRepository $repository, private readonly ReadCache $cache) {}
 
     /** @return list<array{kind: string, target: string, filter: string}> */
     public function kinds(): array
@@ -117,7 +115,21 @@ final class CatalogEntries
             throw ProblemException::notFound('catalog_not_found', "Unknown catalogue {$kind}.");
         }
 
-        return Cache::remember("api-v2:catalog:{$kind}", self::CACHE_SECONDS, fn(): array => array_map(fn(array $row): array => [
+        return $this->cache->remember("catalog:{$kind}", ReadCache::UNTIL_REFRESH_SECONDS, fn(): array => $this->build($kind));
+    }
+
+    /** Reads every catalogue again and replaces the cached lists. */
+    public function warm(): void
+    {
+        foreach ($this->repository->kinds() as $kind) {
+            $this->cache->refresh("catalog:{$kind}", ReadCache::UNTIL_REFRESH_SECONDS, fn(): array => $this->build($kind));
+        }
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function build(string $kind): array
+    {
+        return array_map(fn(array $row): array => [
             'slug' => $this->slug($row['name']),
             'name' => $row['name'],
             'count' => $row['count'],
@@ -125,7 +137,7 @@ final class CatalogEntries
             'script' => $this->script($row['name']),
             'kind' => $this->target($kind),
             'filter' => self::FILTERS[$kind],
-        ], $this->repository->entries($kind)));
+        ], $this->repository->entries($kind));
     }
 
     private function target(string $kind): string

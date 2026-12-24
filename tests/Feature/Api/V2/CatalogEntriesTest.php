@@ -15,7 +15,7 @@ final class CatalogEntriesTest extends V2TestCase
     {
         parent::setUp();
         $this->database = FakeReadModelDatabase::install();
-        $this->database->answer('SELECT g AS name', [
+        $this->database->answer('unnest(m.genres)', [
             ['name' => 'Drama', 'count' => 5, 'cover' => 'https://img/d.jpg'],
             ['name' => 'Comedy', 'count' => 5, 'cover' => null],
             ['name' => 'Action', 'count' => 9, 'cover' => null],

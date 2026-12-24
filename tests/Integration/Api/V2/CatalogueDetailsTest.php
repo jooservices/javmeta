@@ -379,6 +379,23 @@ final class CatalogueDetailsTest extends PostgresApiTestCase
         self::assertSame(['latin', 'ja', 'zh', 'other'], array_column($this->getJson('/api/v2/catalogs/makers/index')->json('data'), 'script'));
     }
 
+    public function test_a_catalogue_entry_shows_the_cover_of_its_newest_movie_and_a_year_that_of_its_best_rated_one(): void
+    {
+        $this->movie('COV-001', ['maker' => 'Cover Maker', 'release_date' => '2019-01-01', 'cover_url' => 'https://img.test/older.jpg', 'community_score' => 9.25]);
+        $this->movie('COV-002', ['maker' => 'Cover Maker', 'release_date' => '2019-06-01', 'cover_url' => 'https://img.test/newer.jpg', 'community_score' => 9.2]);
+        $this->movie('COV-003', ['maker' => 'Cover Maker', 'release_date' => '2019-07-01', 'cover_url' => null, 'community_score' => 9.9]);
+        $this->movie('COV-004', ['maker' => 'Cover Maker', 'release_date' => null, 'cover_url' => 'https://img.test/undated.jpg']);
+        $this->movie('COV-005', ['maker' => 'Undated Maker', 'release_date' => null, 'cover_url' => 'https://img.test/only.jpg']);
+        $this->movie('COV-006', ['maker' => 'Bare Maker', 'release_date' => '1890-01-01', 'cover_url' => null]);
+        $this->artisan('xcrawler:read-models:refresh')->assertSuccessful();
+
+        $covers = array_column($this->getJson('/api/v2/catalogs/makers')->assertOk()->json('data'), 'cover_url', 'name');
+        self::assertSame('https://img.test/newer.jpg', $covers['Cover Maker']);
+        self::assertSame('https://img.test/only.jpg', $covers['Undated Maker']);
+        self::assertNull($covers['Bare Maker']);
+        $this->getJson('/api/v2/catalogs/years/2019')->assertOk()->assertJsonPath('data.count', 3)->assertJsonPath('data.cover_url', 'https://img.test/older.jpg');
+    }
+
     public function test_the_photo_collection_lists_avatars_and_covers_with_totals(): void
     {
         $avatars = $this->getJson('/api/v2/photos')->assertOk();

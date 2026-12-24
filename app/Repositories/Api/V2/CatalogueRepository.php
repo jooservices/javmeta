@@ -103,41 +103,9 @@ final class CatalogueRepository
         ];
     }
 
-    private const RUNTIME_PRESETS = ['lt60' => ['runtime_min' => '', 'runtime_max' => '59'], 'mid' => ['runtime_min' => '60', 'runtime_max' => '120'], 'gt120' => ['runtime_min' => '121', 'runtime_max' => '']];
-
     /**
-     * Every option counted with all OTHER filters applied (an option that would give nothing is simply absent).
+     * Every option counted with all OTHER filters applied (the movie facets are in MovieFacetsRepository).
      *
-     * @param array<string, mixed> $query
-     * @return array<string, mixed>
-     */
-    public function movieFacets(array $query): array
-    {
-        $total = fn(array $over): int => $this->movieTotal(array_merge($query, $over));
-        $enum = fn(string $key, array $values): array => array_combine($values, array_map(fn(string $v): int => $total([$key => $v]), $values));
-
-        return [
-            'genres' => $this->tally('rm_movies m, unnest(m.genres) g', 'g', $this->filters->movies($query, ['genre']), "AND g <> ''", 400),
-            'genresNot' => $this->tally('rm_movies m, unnest(m.genres) g', 'g', $this->filters->movies($query, ['genre_not']), "AND g <> ''", 400),
-            'makers' => $this->tally('rm_movies m', 'm.maker', $this->filters->movies($query, ['maker']), 'AND m.maker IS NOT NULL', 5000),
-            'series' => $this->tally('rm_movies m', 'm.series', $this->filters->movies($query, ['series']), 'AND m.series IS NOT NULL', 5000),
-            'labels' => $this->tally('rm_movies m', 'm.label', $this->filters->movies($query, ['label']), 'AND m.label IS NOT NULL', 3000),
-            'sources' => $this->tally('rm_movies m, unnest(m.sources) s', 's', $this->filters->movies($query, ['source']), '', 40),
-            'people' => $this->people($this->filters->movies($query, ['actress_id'])),
-            'years' => $this->years($this->filters->movies($query, ['released_from', 'released_to'])),
-            'enums' => [
-                'censored' => $enum('censored', ['censored', 'uncensored']),
-                'has_magnet' => $enum('has_magnet', ['1', '0']),
-                'has_performers' => $enum('has_performers', ['1']),
-                'has_watch' => $enum('has_watch', ['1']),
-                'tier_min' => $enum('tier_min', ['2', '3']),
-                'crawled_days' => $enum('crawled_days', ['1', '7', '30']),
-            ],
-            'runtime' => array_map(fn(array $over): int => $total($over), self::RUNTIME_PRESETS),
-        ];
-    }
-
-    /**
      * @param array<string, mixed> $query
      * @return array<string, mixed>
      */
@@ -147,20 +115,12 @@ final class CatalogueRepository
         $pair = fn(string $key, array $values): array => array_combine($values, array_map(fn(string $v): int => $total([$key => $v]), $values));
 
         return [
-            'cups' => $this->tally('rm_performers p', 'p.cup', $this->filters->performers($query, ['cup']), 'AND p.cup IS NOT NULL', 24),
-            'blood' => $this->tally('rm_performers p', 'p.blood_type', $this->filters->performers($query, ['blood_type']), 'AND p.blood_type IS NOT NULL', 24),
-            'locations' => $this->tally('rm_performers p', 'p.location', $this->filters->performers($query, ['location']), 'AND p.location IS NOT NULL', 80),
+            'cups' => $this->tally('p.cup', $this->filters->performers($query, ['cup']), 24),
+            'blood' => $this->tally('p.blood_type', $this->filters->performers($query, ['blood_type']), 24),
+            'locations' => $this->tally('p.location', $this->filters->performers($query, ['location']), 80),
             'ages' => $this->ages($this->filters->performers($query, ['age_min', 'age_max'])),
             'enums' => ['status' => $pair('status', ['active', 'retired']), 'has_image' => $pair('has_image', ['1', '0']), 'has_bio' => $pair('has_bio', ['1', '0']), 'has_profile' => $pair('has_profile', ['1', '0'])],
         ];
-    }
-
-    /** @param array<string, mixed> $query */
-    private function movieTotal(array $query): int
-    {
-        $where = $this->filters->movies($query);
-
-        return (int) DB::selectOne('SELECT count(*) AS n FROM rm_movies m WHERE ' . $where->sql(), $where->bindings())->n;
     }
 
     /** @param array<string, mixed> $query */
@@ -172,23 +132,9 @@ final class CatalogueRepository
     }
 
     /** @return list<array{name: string, n: int}> */
-    private function tally(string $from, string $column, SqlConditions $where, string $extra, int $limit): array
+    private function tally(string $column, SqlConditions $where, int $limit): array
     {
-        return array_map(static fn(object $r): array => ['name' => (string) $r->name, 'n' => (int) $r->n], DB::select("SELECT {$column} AS name, count(*)::int AS n FROM {$from} WHERE " . $where->sql() . " {$extra} GROUP BY 1 ORDER BY n DESC, 1 LIMIT {$limit}", $where->bindings()));
-    }
-
-    /** @return list<array{id: int, name: string, n: int}> */
-    private function people(SqlConditions $where): array
-    {
-        return array_map(static fn(object $r): array => ['id' => (int) $r->id, 'name' => (string) $r->name, 'n' => (int) $r->n], DB::select('SELECT c.pid AS id, p.name_romaji AS name, c.n FROM (SELECT x AS pid, count(*)::int AS n FROM rm_movies m, unnest(m.performer_ids) x WHERE ' . $where->sql() . ' GROUP BY x ORDER BY n DESC LIMIT 120) c JOIN rm_performers p ON p.id = c.pid ORDER BY c.n DESC', $where->bindings()));
-    }
-
-    /** @return array{0: int, 1: int}|null */
-    private function years(SqlConditions $where): ?array
-    {
-        $r = DB::selectOne('SELECT min(m.year)::int AS lo, max(m.year)::int AS hi FROM rm_movies m WHERE ' . $where->sql() . ' AND m.year BETWEEN 1980 AND 2035', $where->bindings());
-
-        return $r->lo === null ? null : [(int) $r->lo, (int) $r->hi];
+        return array_map(static fn(object $r): array => ['name' => (string) $r->name, 'n' => (int) $r->n], DB::select("SELECT {$column} AS name, count(*)::int AS n FROM rm_performers p WHERE " . $where->sql() . " AND {$column} IS NOT NULL GROUP BY 1 ORDER BY n DESC, 1 LIMIT {$limit}", $where->bindings()));
     }
 
     /** @return array{0: int, 1: int}|null */

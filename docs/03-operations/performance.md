@@ -1,5 +1,45 @@
 # API response times on staging
 
+## JOOXCR-270: facets, catalogue lists and read-model refresh of `/api/v2`, 2026-12-24
+
+Synthetic data in the PostgreSQL 18.7 image of the integration suite with the memory settings of production (`work_mem` 32 MB, `maintenance_work_mem` 1 GB, 2 workers per gather; `shared_buffers` 4 GB): 355,000 movies, 204,000 performers, 16,500 genres, 2.25 million movie-genre pairs. The machine was shared with other work (load 6 to 17), so compare the columns, not the absolute numbers. These are repository times, **not HTTP or production measurements**. Old and new answers were compared: identical, except that a cover may differ between movies of the same date or score, where the old choice was arbitrary.
+
+| Operation | Before | After | Cause |
+|---|---:|---:|---|
+| `catalogs/genres`, cold | 20,281 ms | 1,084 ms | the newest cover per genre sorted 2.25 million URLs on disk (227 MB); it is now one number per row, aggregated in memory by parallel workers |
+| all eight catalogue lists, cold | 22,800 ms | 2,000 ms | the same |
+| `movies/facets`, no filter | 4,506 ms | 1,883 ms | 22 reads of the whole `rm_movies` table; now 7 |
+| `movies/facets?has_magnet=1` | 4,055 ms | 1,630 ms | the same |
+| `movies/facets?genre=` | 3,903 ms | 1,805 ms | the same (8 reads: genres with and without the filter) |
+| `movies/facets?q=` | 5,041 ms | 1,892 ms | the same |
+| `movies/facets?maker=` | 6,044 ms | 2,100 ms | also a sort of 565,000 genre names with the language rules of the database |
+| `movies/facets?cup=` | 10,799 ms | 4,633 ms | the cast is looked up per movie in every read; not solved, only done less often |
+
+Facets are the medians of three runs. The facets without a filter and the catalogue lists are answered from a cache that the refresh fills ([response-cache.md](response-cache.md)); a cached facet answer took 70 ms in a fresh process, and eight processes that met a cold cache together ran the queries once.
+
+A filtered facet request still reads the table seven or eight times and is **above the 400 ms target**. The remaining cost is one read of a 333 MB table per value list plus unnesting the genres.
+
+### The refresh of the search tables
+
+One run of `xcrawler:read-models:refresh` on the same data, autovacuum off, measured one after the other:
+
+| | Before | After | Nothing changed |
+|---|---:|---:|---:|
+| Duration | 454 s | 143 s (93 s in a quieter run) | 0.7 s |
+| CPU time of PostgreSQL | 332 s | 166 s | 0.1 s |
+| WAL written | 6,528 MB | 871 MB | 9 KB |
+| `rm_movies` table and indexes | 722 MB and 441 MB | 327 MB and 180 MB | |
+
+- The names of the cast are part of the insert. They were added by two updates of the whole table, which wrote every row and every index entry again and left the table twice as large, so each later read of it cost twice as much. `rm_refresh.duration_ms` never included these updates.
+- The indexes are created after the rows are in, from the definitions of the live table (`LIKE ... INCLUDING ALL`), so an index added by a migration is kept.
+- `rm_perf_attr` is built beside the live table and swapped like the others. The former `TRUNCATE` made its readers wait for the whole rebuild.
+- Each new table is analysed before the swap; until now it had no planner statistics until autovacuum came by.
+- The refresh is skipped when no source table was written to since the last complete run. `ReadModelInputs` compares the row counters PostgreSQL keeps per table, so it costs one catalogue query. While the crawlers write, something always changed and the tables are rebuilt every 20 minutes. A rebuild also happens after 6 hours at the latest, after `cache:clear`, and with `--force`. A skipped run sets `rm_refresh.refreshed_at`, because the tables are confirmed as current.
+
+The work is done by the database server: the scheduler node only waits for it and warms the cached answers.
+
+**Proposal, not built: an incremental refresh.** Only a small part of the movies changes between two runs. The rows to rewrite are the movies with a newer `updated_at` or `crawled_at` plus those reached through a changed performer, alias or medium; they could be upserted into `rm_movies` and `rm_performers`, with a full rebuild once a night. It needs a reliable change marker for `movie_genres`, `movie_performers`, `movie_media` and merged performers first (a deleted row leaves none today), and the movie counts and cast names of every affected performer have to follow. A wrong marker leaves rows stale without an error, so it is a ticket of its own.
+
 ## JOOXCR-270 controlled HTTP baseline
 
 **Run status — 2026-11-11: invalid; no benchmark was run.** This run did not have authorization for staging activity or current evidence that staging and its host/database load were healthy and quiet. The latest Jira health observation is an HTTP 503 from 2026-10-28; it is historical, not current health evidence. No benchmark route requests were sent. For search, status, movie facets, and performer facets, warm and after-expiry p50/p95, route errors, and staging load are all **not measured**; the <400 ms target is **not assessed**. Earlier measurements below do not satisfy this baseline.
