@@ -508,13 +508,33 @@ final class PerformerIdentityService
             ['source_performer_id', 'candidate_performer_id', 'status'],
             ['reason', 'similarity', 'resolved_at'],
         );
-        app(PerformerRepository::class)->modelQuery(Performer::class)->whereIn('id', [$sourceId, ...$candidateIds])->update(['needs_review' => true]);
+        $this->flagForReview([$sourceId, ...$candidateIds]);
 
         if ($onRecorded !== null) {
             foreach ($reviews as $review) {
                 $onRecorded($review);
             }
         }
+    }
+
+    /**
+     * Marks performers for review once the surrounding transaction has committed. Each statement locks one row and
+     * commits on its own, so it never holds one performer while it waits for another and cannot join a deadlock
+     * between concurrent movie persists. Performers that are already marked are left alone.
+     *
+     * @param list<int> $performerIds
+     */
+    private function flagForReview(array $performerIds): void
+    {
+        DB::afterCommit(static function () use ($performerIds): void {
+            $repository = app(PerformerRepository::class);
+            $unmarked = $repository->modelQuery(Performer::class)->whereIn('id', $performerIds)
+                ->where('needs_review', false)->orderBy('id')->pluck('id');
+            foreach ($unmarked as $performerId) {
+                $repository->modelQuery(Performer::class)->whereKey($performerId)
+                    ->where('needs_review', false)->update(['needs_review' => true]);
+            }
+        });
     }
 
     /**

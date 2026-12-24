@@ -58,6 +58,9 @@ final class MoviePersister implements MovieDraftSink
     /** @var list<string> movies columns projected from observations */
     private const PROJECTED_FIELDS = ['title_jp', 'title_en', 'release_date', 'runtime_minutes', 'censored', 'maker', 'label', 'series', 'community_score'];
 
+    /** A transaction the database cancels because of a deadlock is run again before the crawl job fails. */
+    private const PERSIST_ATTEMPTS = 3;
+
     /** @var array<string, string> movies column => observation field name */
     private const OBSERVATION_FIELD = [
         'title_jp' => 'title_jp',
@@ -170,7 +173,7 @@ final class MoviePersister implements MovieDraftSink
             app(\App\Services\Api\ResponseCacheEpoch::class)->bump();
 
             return $movie->refresh();
-        });
+        }, self::PERSIST_ATTEMPTS);
 
         $this->dispatchIndex($movie);
         $this->archive($movie, $draft);
@@ -422,8 +425,29 @@ final class MoviePersister implements MovieDraftSink
         }
     }
 
+    /**
+     * Two movies can credit the same performers in a different order. Taking the row locks of the known cast in id
+     * order first keeps the updates below from waiting for each other in a circle. The lock is the one an update
+     * takes, so inserts that only reference a performer are not held up.
+     */
+    private function lockKnownCast(MovieDraft $draft): void
+    {
+        $externalIds = array_map(static fn(PerformerDraft $performer): string => $performer->externalId, $draft->performers);
+        if (count($externalIds) < 2) {
+            return;
+        }
+
+        app(MovieRepository::class)->modelQuery(Performer::class)
+            ->whereIn('source_slug', array_unique(array_map(static fn(PerformerDraft $performer): string => $performer->sourceSlug, $draft->performers)))
+            ->whereIn('external_id', $externalIds)
+            ->orderBy('id')
+            ->lock('for no key update')
+            ->pluck('id');
+    }
+
     private function upsertPerformers(int $movieId, MovieDraft $draft, CarbonImmutable $crawledAt): void
     {
+        $this->lockKnownCast($draft);
         foreach ($draft->performers as $performerDraft) {
             $performerDraft = $this->attributeNormalizer->normalizeDraft($performerDraft);
             $previous = app(MovieRepository::class)->modelQuery(PerformerSource::class)->firstOrNew([

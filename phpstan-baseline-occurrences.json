@@ -374,14 +374,14 @@
         },
         {
             "path": "app/Services/Identity/PerformerIdentityService.php",
-            "line": 544,
+            "line": 564,
             "identifier": "missingType.iterableValue",
             "messageHash": "f13c7aed256899a0e4dd2a38cd7421018052cf7809874f5013ad49ac65e08b6c",
             "sourceHash": "22b81556f0238fcc96678ff1313c12e588c407cddbd6690eef9d18968e9b0021"
         },
         {
             "path": "app/Services/Identity/PerformerIdentityService.php",
-            "line": 795,
+            "line": 815,
             "identifier": "missingType.iterableValue",
             "messageHash": "4ae88774e19b30262fe4c99e1331d19681cd690fe6b249a3283a61c7c587cc86",
             "sourceHash": "573091c5670429351117c5191e48f4e9ac5675f5dc991595b9cc220c9b8f6d2b"
