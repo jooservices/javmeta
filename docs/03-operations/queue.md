@@ -79,9 +79,10 @@ API span telemetry uses deterministic sampling based on the trace ID (10% by def
 
 `queue.observability_sample_percent` adjusts sampling from 0 to 100. `queue.observability_depth_limit` bounds ready observability jobs.
 
-`queue.depth_limit` is the maximum ready Laravel-job backlog per crawl queue. Before claiming rows, `crawler:feed-pool` compares each queue's ready depth to that limit. A full queue emits the `pool_gated` ops event and leaves its crawl rows pending. When the queue drains, later feed-pool runs claim up to `depth_limit - ready_depth`, bounded by `--limit`.
+`queue.depth_limit` is the maximum ready Laravel-job backlog per crawl queue. Before claiming rows, `crawler:feed-pool` compares each queue's ready depth to that limit. A full queue emits the `pool_gated` ops event and leaves its crawl rows pending. When the queue drains, later feed-pool runs claim up to `depth_limit - ready_depth`, bounded by the budget of the run (see
+[Fairness between queues and the budget of a run](#fairness-between-queues-and-the-budget-of-a-run)).
 
-The depth check covers ready jobs. Reserved and delayed Redis jobs do not count toward this buffer. A Redis depth-query failure stops the feed-pool command before it claims rows.
+The depth check covers ready jobs. Reserved and delayed Redis jobs do not count toward this buffer. The depths of all queues of a lane are read before the first claim of that lane; a Redis depth-query failure stops the command there.
 
 Claiming a crawl row does not increment `attempts`. A worker increments it once when it starts the current claim, and the claim token prevents an older buffered job from starting after that claim has been reclaimed. Stale claims that never started return to their lane with the same attempt count; stale started claims use the same normal-attempt backoff and retry-lane state machine as other transient failures. Existing claimed rows are marked started by the schema migration because the previous schema cannot distinguish buffered jobs from jobs already running.
 
@@ -109,6 +110,26 @@ The dashboard route is `/horizon`. `HorizonServiceProvider` uses the owner token
 
 See the [Laravel Horizon documentation](https://laravel.com/docs/13.x/horizon) for the dashboard and worker commands.
 
+
+## Fairness between queues and the budget of a run
+
+`queue.feed_pool_limit` is a number of rows per minute for the direct lane and, separately, for the browser lane;
+`retry.feed_pool_limit` is the same for the retry lane. A feeder run turns it into rows in two steps.
+
+**How many rows a run may dispatch.** A scheduled run pays for the time since the previous run
+(`App\Services\Crawl\FeedRunBudget`). With 450 rows per minute, a run 10 seconds after the previous one has 75 rows and a
+run 25 seconds after it has 187. A run that is slow, skipped by `withoutOverlapping` or refused by a lock therefore delays its rows
+instead of losing them, and the runs together never pass the limit. At most 60 seconds are paid at once, so the first run after a
+long stop dispatches one minute of work and the rest of the gap is dropped. The time paid so far is in the shared cache
+(`javmeta:crawl:feed-pool:paid-until`); without it a run gets one interval. Time that a run paid for but could not use, because the
+sources or the queues had no room, is not carried over. A manual run (`crawler:feed-pool` without `--scheduled`) always gets
+one interval, or `--limit` when that is lower, and does not change the account of the scheduled runs.
+
+**Which queue gets them.** The queues of a lane take turns, one row per turn (`App\Services\Crawl\FeedPoolTurns`). A queue that has nothing to
+claim or that reaches its depth limit drops out and the others share what is left, so a detail backlog can no longer
+keep galleries or performers waiting. Each run starts with the next queue. That matters when a run has fewer rows than queues,
+as in the retry lane, and when a source may send only one request per run. All queues of a lane share the request budget and the gap of a source.
+The stop reason `global_cap` means that the rows of the run were used up before the queue ran dry.
 
 ## Fairness between sources
 

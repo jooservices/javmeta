@@ -9,34 +9,6 @@
     ],
     "occurrences": [
         {
-            "path": "app/Console/Commands/Crawler/FeedPoolCommand.php",
-            "line": 195,
-            "identifier": "missingType.iterableValue",
-            "messageHash": "1d5bd369081836bbe38d37fb3277caf37c8661d4d9be7f019fff419a8f1824cc",
-            "sourceHash": "d50dd905aecd46020d3fad5499850c67644852a561fe78399f4ff84c3d50188d"
-        },
-        {
-            "path": "app/Console/Commands/Crawler/FeedPoolCommand.php",
-            "line": 195,
-            "identifier": "missingType.iterableValue",
-            "messageHash": "2fd348b7625f5aca595a9ad74782f8577dc678dc85303692d54017d0437a0378",
-            "sourceHash": "d50dd905aecd46020d3fad5499850c67644852a561fe78399f4ff84c3d50188d"
-        },
-        {
-            "path": "app/Console/Commands/Crawler/FeedPoolCommand.php",
-            "line": 195,
-            "identifier": "missingType.iterableValue",
-            "messageHash": "c1dcda884db3cb5a7a6ed47c7f059df97dfefbb626a67298243a0c22f2decae8",
-            "sourceHash": "d50dd905aecd46020d3fad5499850c67644852a561fe78399f4ff84c3d50188d"
-        },
-        {
-            "path": "app/Console/Commands/Crawler/FeedPoolCommand.php",
-            "line": 300,
-            "identifier": "missingType.iterableValue",
-            "messageHash": "db8492fae6c7632b5f43df4b63623d95ff5e7aa569bc77fe22acfb804715cfc4",
-            "sourceHash": "980bb50f2c4f146f6e0a0db27d091fb5c8e47466f022c7a1ec482fd76c188d12"
-        },
-        {
             "path": "app/Repositories/BusinessQueryRepository.php",
             "line": 73,
             "identifier": "argument.templateType",
