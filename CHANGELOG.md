@@ -4,6 +4,21 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [1.6.0] - 2026-12-24
+
+### Added
+
+- Sources that set `store_listed_movies` (avwiki) store each movie as soon as a listing page shows it, so 20 movies cost one request instead of twenty-one. The detail page stays queued and adds the cover and the gallery. A listing job and a detail job that meet at the same new movie both succeed (JOOXCR-763).
+- Full catalogue listings are seeded for Caribbeancom (`/eng/listpages/all1.htm`, 214 pages) and JAVMenu (`/uncensored`, 3,009 pages) (JOOXCR-762).
+
+### Changed
+
+- The metric publisher reads `crawl_queue` once per run instead of five times, publishes the observation conflict rate (up to one hour old) and the one-day observation count (up to ten minutes old) from a stored result, and counts the events of the last minutes through a new index on `crawl_events.created_at` (JOOXCR-764).
+
+### Database migrations
+
+One: `crawl_events_created_at_idx` on `crawl_events (created_at)`, created `CONCURRENTLY`, so it does not block writes. Rolling back to v1.5.0 needs no schema change: the old code does not use the index and it can stay.
+
 ## [1.5.0] - 2026-12-24
 
 ### Added
