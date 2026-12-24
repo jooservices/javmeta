@@ -325,21 +325,21 @@
         },
         {
             "path": "app/Services/Identity/PerformerIdentityMatcher.php",
-            "line": 68,
+            "line": 78,
             "identifier": "missingType.iterableValue",
             "messageHash": "116f7ebabe1e8f62d2b34a212e271f8e906c86eef15742f6e3f99e76ee26e30d",
             "sourceHash": "59a1ed831028cb5d8addc327f68068031dad038774c195288a90d2f4d68a915f"
         },
         {
             "path": "app/Services/Identity/PerformerIdentityMatcher.php",
-            "line": 143,
+            "line": 170,
             "identifier": "missingType.iterableValue",
             "messageHash": "3351a8406ae0dc0314d0a4bbcbe910d5c377178f618000a92a8e6158e91e1e96",
             "sourceHash": "00403f4888ac8502139313ebf054ca8f11154ed1bb313b52af60fab96a87793b"
         },
         {
             "path": "app/Services/Identity/PerformerIdentityMatcher.php",
-            "line": 198,
+            "line": 267,
             "identifier": "missingType.iterableValue",
             "messageHash": "b61b42846efd6edebe38493cd3c5d023c4f95ceb4dc5082de585c0c93c630f8e",
             "sourceHash": "66c38de93956ded11d12218706b5b63165fea0fa9cf09f1c44dd38f70f3d1e8c"

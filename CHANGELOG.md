@@ -4,6 +4,20 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [1.9.4] - 2026-12-25
+
+### Fixed
+
+- The read model refresh swaps its three tables in one transaction with a lock timeout of 2 seconds and up to 5 attempts, so a long running reader can no longer hold the swap and, behind it, every new reader of the home page; a swap that fails keeps the previous tables and the built-from mark and removes its temporary tables (JOOXCR-772).
+
+### Changed
+
+- Matching a performer scores a candidate pair once per run (the later passes replay the first pass from a bounded ledger) and uses PHP's native `levenshtein()` for the edit distance, with a character map for multibyte names and the previous implementation past 256 distinct characters. The scores are identical to the previous implementation on 1,225 tested name pairs, and the two slowest matching tests take about half of their time (JOOXCR-771).
+
+### Database migrations
+
+None. Rolling back to v1.9.3 needs no schema change.
+
 ## [1.9.3] - 2026-12-25
 
 ### Fixed
