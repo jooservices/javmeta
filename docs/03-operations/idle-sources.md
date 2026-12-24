@@ -62,3 +62,5 @@ their per-source movie count is empty, so they cannot say which source found a m
 Detail rows that failed for good are not counted as pending: they are failures, not work left. "Nothing is pending" is a snapshot, so a
 source between two cycles can look exhausted for one run; read the verdict together with the last new item. The report does not act on its
 result; it only says where more crawl capacity may help.
+
+How much of each site's whole catalogue that is, is a different question: see [catalogue coverage](catalog-coverage.md).

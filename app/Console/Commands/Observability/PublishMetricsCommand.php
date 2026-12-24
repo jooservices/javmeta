@@ -29,6 +29,7 @@ use App\Services\Crawl\CrawlLaneService;
 use App\Services\Crawl\CrawlPriority;
 use App\Services\Crawl\CrawlStatsOperationalSampler;
 use App\Services\Crawl\FeedPoolDiagnostics;
+use App\Services\Crawl\CatalogCoverage;
 use App\Services\Crawl\SourceCoverage;
 use App\Services\Crawl\SourceGapPolicy;
 use App\Services\Crawl\SourceThrottle;
@@ -122,7 +123,7 @@ final class PublishMetricsCommand extends Command
             // One point per run whatever the queue holds: its absence means the publisher or the pipeline stopped.
             [['name' => MetricStreams::NAMES['metrics_heartbeat'], 'value' => 1]],
             $this->apiMetrics(),
-            MetricFamilies::when('quality', fn(): array => array_merge($this->qualityMetrics(), $this->crawlRunMetrics(), $this->catalogMetrics(), $fleet->quality())),
+            MetricFamilies::when('quality', fn(): array => array_merge($this->qualityMetrics(), $this->crawlRunMetrics(), $this->catalogMetrics(), $this->catalogCoverageMetrics(), $fleet->quality())),
             $this->failedJobMetrics(),
             $this->postgresCapacityMetrics(),
             $this->postgresConnectionBudgetMetrics($workerLayout, $connectionBudget),
@@ -306,6 +307,42 @@ final class PublishMetricsCommand extends Command
         }
 
         return $points;
+    }
+
+    /**
+     * The stored result of the daily crawler:catalog-coverage run, every ten minutes; nothing is counted here. An unknown figure
+     * has no point, so a dashboard never shows it as a number.
+     *
+     * @return list<array{name: string, value: float|int, labels?: array<string, string>}>
+     */
+    private function catalogCoverageMetrics(): array
+    {
+        $now = CarbonImmutable::now();
+        $coverage = $now->minute % 10 === 0 ? app(CatalogCoverage::class)->stored() : null;
+        if ($coverage === null) {
+            return [];
+        }
+        $points = [
+            ['name' => MetricStreams::NAMES['catalog_source_records'], 'value' => $coverage['source_records']],
+            ['name' => MetricStreams::NAMES['catalog_expected_unique_estimate'], 'value' => $coverage['expected_unique_estimate']],
+            ['name' => MetricStreams::NAMES['catalog_coverage_age_seconds'], 'value' => $now->getTimestamp() - CarbonImmutable::parse($coverage['generated_at'])->getTimestamp()],
+        ];
+        foreach ($coverage['sources'] as $row) {
+            $values = [
+                'source_catalog_size' => $row['catalog_size'],
+                'source_catalog_size_known' => $row['catalog_size'] === null ? 0 : 1,
+                'source_catalog_discovered' => $row['discovered'],
+                'source_catalog_stored' => $row['stored'],
+                'source_catalog_enriched' => $row['enriched'],
+                'source_catalog_percent_complete' => $row['percent_complete'],
+                'source_catalog_days_to_complete' => $row['days_to_complete'],
+            ];
+            foreach ($values as $name => $value) {
+                $points[] = ['name' => MetricStreams::NAMES[$name], 'value' => $value, 'labels' => ['source_slug' => $row['source']]];
+            }
+        }
+
+        return array_values(array_filter($points, static fn(array $point): bool => $point['value'] !== null));
     }
 
     /**
