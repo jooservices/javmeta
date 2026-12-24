@@ -820,6 +820,8 @@ return [
             'gap_seconds_min' => 4,
             'gap_seconds_max' => 60,
             'movie_listing_urls' => ['https://javmenu.com/censored', 'https://javmenu.com/uncensored'],
+            // JAVC-XXXXXXXX cards are another kind of page with no product code (JOOXCR-770); they get no detail row.
+            'skip_codeless_items' => true,
         ],
         'kirakira' => [
             'name' => 'kira*kira',

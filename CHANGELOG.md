@@ -4,6 +4,16 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [1.9.3] - 2026-12-25
+
+### Fixed
+
+- A source that sets `skip_codeless_items` (JAVMenu) queues no detail page for a listing item that has no product code. The `JAVC-` cards of JAVMenu are another kind of page without one, and each cost one request that ended as `normalization_failed` (1,598 failed rows). The skipped items are counted in the `listing_parsed` event as `skipped_codeless`, and they neither count as new nor as known items, so a page of such cards neither ends a pass nor stops its next page (JOOXCR-770).
+
+### Database migrations
+
+None. Rolling back to v1.9.1 needs no schema change.
+
 ## [1.9.2] - 2026-12-24
 
 ### Changed
