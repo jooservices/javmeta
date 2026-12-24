@@ -10,13 +10,14 @@ use App\Models\MovieSource;
 use App\Models\Source;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 final class CoverageReportCommandTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const HEADERS = ['Source', 'Listing pages found', 'Listing pages crawled', 'Detail pending', 'Detail done', 'Last new item', 'Verdict'];
+    private const HEADERS = ['Source', 'Listing pages found', 'Listing pages crawled', 'Detail pending', 'Detail done', 'Rows open', 'Pages read per day', 'Days to complete', 'Last new item', 'Verdict'];
 
     protected function setUp(): void
     {
@@ -30,13 +31,16 @@ final class CoverageReportCommandTest extends TestCase
         $this->source('alpha', listingDone: 4, detailDone: 10, detailPending: 2, newItemHoursAgo: 5);
         $this->source('beta', listingDone: 4, detailDone: 10, detailPending: 0, newItemHoursAgo: 24 * 9);
         $this->source('gamma', listingDone: 0, detailDone: 0, detailPending: 0, newItemHoursAgo: null);
+        $this->source('stuck', listingDone: 0, detailDone: 0, detailPending: 1, newItemHoursAgo: null);
+        DB::table('crawl_stats_hourly')->insert(['hour_at' => now()->subHour(), 'source_slug' => 'alpha', 'lane' => 'direct', 'method' => 'http', 'attempts' => 9, 'ok' => 8]);
         Source::factory()->create(['slug' => 'off', 'enabled' => false]);
 
         $this->artisan('crawler:coverage-report')
             ->expectsTable(self::HEADERS, [
-                ['alpha', 4, 4, 2, 10, '5 h ago', 'not_fully_crawled'],
-                ['beta', 4, 4, 0, 10, 'none in the last 7 days', 'exhausted'],
-                ['gamma', 0, 0, 0, 0, 'none in the last 7 days', 'unknown'],
+                ['alpha', 4, 4, 2, 10, 2, 8, '0.3', '5 h ago', 'not_fully_crawled'],
+                ['beta', 4, 4, 0, 10, 0, 0, '0.0', 'none in the last 7 days', 'exhausted'],
+                ['gamma', 0, 0, 0, 0, 0, 0, '0.0', 'none in the last 7 days', 'unknown'],
+                ['stuck', 0, 0, 1, 0, 1, 0, 'unknown', 'none in the last 7 days', 'not_fully_crawled'],
             ])
             ->assertSuccessful();
     }
@@ -47,7 +51,7 @@ final class CoverageReportCommandTest extends TestCase
         $this->source('beta', listingDone: 1, detailDone: 1, detailPending: 0, newItemHoursAgo: 1);
 
         $this->artisan('crawler:coverage-report --source=beta')
-            ->expectsTable(self::HEADERS, [['beta', 1, 1, 0, 1, '1 h ago', 'not_fully_crawled']])
+            ->expectsTable(self::HEADERS, [['beta', 1, 1, 0, 1, 0, 0, '0.0', '1 h ago', 'not_fully_crawled']])
             ->assertSuccessful();
         $this->artisan('crawler:coverage-report --source=nope')->expectsOutputToContain('Unknown or disabled source [nope].')->assertFailed();
     }

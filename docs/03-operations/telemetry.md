@@ -27,6 +27,8 @@ environment.
 | `javmeta_crawl_coverage_listing_crawled` | `source_slug` | Listing pages of the source that are done. |
 | `javmeta_crawl_coverage_detail_pending` | `source_slug` | Detail rows of the source that are pending, retry pending or claimed. |
 | `javmeta_crawl_coverage_detail_done` | `source_slug` | Detail rows of the source that are done. |
+| `javmeta_crawl_coverage_rows_open` | `source_slug` | Rows of every kind that are pending, retry pending or claimed. |
+| `javmeta_crawl_coverage_days_to_complete` | `source_slug` | `rows_open` divided by the pages read successfully in the last 24 hours; `-1` means rows are open and nothing was read. A lower bound while lists still lead to new pages. |
 | `javmeta_crawl_coverage_last_new_item_age_seconds` | `source_slug` | Seconds since the source last stored a movie nobody had before (the source that stored a movie first owns it), looking back `queue.coverage_exhausted_after_days` days; `-1` means none in that span. |
 | `javmeta_crawl_coverage_exhausted` | `source_slug` | 1 when `crawler:coverage-report` calls the source exhausted, otherwise 0. |
 | `javmeta_crawl_queue_claimed_age_seconds` | — | Age in seconds of the oldest claimed queue row; `-1` means none is claimed. |

@@ -93,9 +93,32 @@ Each stale claim reclaimed before worker start creates a `queue_reclaimed_withou
 
 When every page in a listing chain is finished, the loop still restarts page one after `crawl.loop_pause_seconds` (default `300`). This end-of-chain pause remains independent of the page-one freshness interval.
 
+## Bulk discovery from performer pages
+
+JAV Database and JAVLibrary are too large to read one movie page at a time, and their configured listings do not reach the whole catalog
+(CrawlerX has no JAV Database movie listing; the new releases of JAVLibrary end at page 25). A source that sets `performer_movies` in
+`config/javmeta_sources.php` finds its movies from the performer pages it already fetches:
+
+| Source | Seeds | What a performer page gives |
+|---|---|---|
+| `javdatabase` | `/idols/` (2,248 pages in the captured fixture, 18 performers each) | 18 movie cards per page, stored directly; `?ipage=N` (the `further_page_parameter`) is queued as another performer page. No detail row is queued: CrawlerX cannot read a movie page of this site. |
+| `javlibrary` | `star_list.php` and its 26 letters, plus the new releases | The movie listing of the performer (`listing_url`, option "everything (by date)") is queued as a normal listing: 20 movies per page, each queued as a detail page. |
+
+A **card** is stored once per source and only with its own product code, title and URL. It records only the fields it shows, its image goes to
+`cover_thumb_url`, and it is never counted as a request, so a page of 18 cards lowers the gap of the source once. When the source already
+described the movie, a card only adds the performer. The movie stays at the completeness tier of its fields, and detail pages of other
+sources complete it through the normal merge by product code.
+
+Performers crawled before this existed are not fetched again. Run `php artisan crawler:discover-performer-movies [--source=slug]` once after
+the upgrade: it reads the stored profiles, makes no request, and can be repeated safely.
+
+Limits: movies without a credited performer are not reached this way, and a performer page is read once, so later movies of a known
+performer come from the new releases (JAVLibrary) or not at all (JAV Database). Request rates are unchanged; every rate stays a database
+setting (`crawl.source_gap_overrides`). The 27 letter seeds are read again every `crawl.fresh_interval_minutes`, at most 648 requests a day.
+
 ## Incomplete movie recrawls
 
-`crawler:recrawl-incomplete` uses the database `crawl.recrawl_days` (7 days by default) and only selects movies below `crawl.recrawl_min_tier`. `crawl.recrawl_max` defaults to 3 consecutive successful recrawls without a newly populated movie field. New movie data resets the count; at the limit, the movie is marked `complete_as_possible` and later recrawl runs skip it.
+`crawler:recrawl-incomplete` uses the database `crawl.recrawl_days` (7 days by default) and only selects movies below `crawl.recrawl_min_tier` that have a finished detail page in the queue. `crawl.recrawl_max` defaults to 3 consecutive successful recrawls without a newly populated movie field. New movie data resets the count; at the limit, the movie is marked `complete_as_possible` and later recrawl runs skip it.
 
 Use `php artisan crawler:recrawl-stopped` to list stopped movies by code and no-progress rounds. `php artisan crawler:recrawl-stopped --reset` clears the stopped status and counter for all stopped movies so they can be considered by a later recrawl run.
 

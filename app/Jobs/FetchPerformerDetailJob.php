@@ -12,6 +12,7 @@ use App\Models\CrawlEvent;
 use App\Models\CrawlQueue;
 use App\Models\Source;
 use App\Services\Crawl\PerformerDraftSink;
+use App\Services\Crawl\PerformerMovieDiscovery;
 use App\Services\Crawl\FetchAttemptRecorder;
 use App\Services\Crawl\SourceActivityRecorder;
 use App\Services\Crawl\SourceThrottle;
@@ -53,6 +54,7 @@ final class FetchPerformerDetailJob implements ShouldQueue
         PerformerNormalizer $normalizer,
         SourceActivityRecorder $activity,
         SourceThrottle $throttle,
+        PerformerMovieDiscovery $movies,
     ): void {
         $row = $this->queueRow($this->crawlQueueId, CrawlQueue::KIND_PERFORMER_DETAIL);
         if (! $row instanceof CrawlQueue || $row->kind !== CrawlQueue::KIND_PERFORMER_DETAIL) {
@@ -86,8 +88,13 @@ final class FetchPerformerDetailJob implements ShouldQueue
         }
 
         $sink = app()->bound(PerformerDraftSink::class) ? app(PerformerDraftSink::class) : null;
-        if ($sink instanceof PerformerDraftSink) {
+        if ($sink instanceof PerformerDraftSink && ! $movies->isFurtherPage($row->source_slug, $row->url)) {
             $sink->accept($draft);
+        }
+
+        $found = $movies->discover($row->source_slug, $draft->externalId, $result->performer->metadata);
+        if ($found !== null) {
+            $this->recordEvent($row->source_slug, 'performer_movies_parsed', $row->url, $found);
         }
 
         $activity->recordSuccess($source);
