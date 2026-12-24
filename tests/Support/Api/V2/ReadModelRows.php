@@ -7,6 +7,12 @@ namespace Tests\Support\Api\V2;
 /** Canned rows shaped like the PostgreSQL search tables (rm_movies, rm_performers) the v2 formatters read. */
 final class ReadModelRows
 {
+    /** The one row that carries the count of every fixed movie facet option. */
+    public const FACET_OPTIONS = [
+        'lo' => null, 'hi' => null, 'censored_censored' => 4, 'censored_uncensored' => 5, 'has_magnet_1' => 6, 'has_magnet_0' => 7, 'has_performers_1' => 8, 'has_watch_1' => 9,
+        'tier_min_2' => 10, 'tier_min_3' => 11, 'crawled_days_1' => 12, 'crawled_days_7' => 13, 'crawled_days_30' => 14, 'runtime_lt60' => 1, 'runtime_mid' => 2, 'runtime_gt120' => 3,
+    ];
+
     /**
      * @param array<string, mixed> $over
      * @return array<string, mixed>

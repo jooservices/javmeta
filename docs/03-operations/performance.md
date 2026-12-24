@@ -1,5 +1,24 @@
 # API response times on staging
 
+## JOOXCR-270: facets, catalogue lists and read-model refresh of `/api/v2`, 2026-12-24
+
+Synthetic data in the PostgreSQL 18.7 image of the integration suite with the memory settings of production (`work_mem` 32 MB, `maintenance_work_mem` 1 GB, 2 workers per gather; `shared_buffers` 4 GB): 355,000 movies, 204,000 performers, 16,500 genres, 2.25 million movie-genre pairs. The machine was shared with other work (load 6 to 17), so compare the columns, not the absolute numbers. These are repository times, **not HTTP or production measurements**. Old and new answers were compared: identical, except that a cover may differ between movies of the same date or score, where the old choice was arbitrary.
+
+| Operation | Before | After | Cause |
+|---|---:|---:|---|
+| `catalogs/genres`, cold | 20,281 ms | 1,084 ms | the newest cover per genre sorted 2.25 million URLs on disk (227 MB); it is now one number per row, aggregated in memory by parallel workers |
+| all eight catalogue lists, cold | 22,800 ms | 2,000 ms | the same |
+| `movies/facets`, no filter | 4,506 ms | 1,883 ms | 22 reads of the whole `rm_movies` table; now 7 |
+| `movies/facets?has_magnet=1` | 4,055 ms | 1,630 ms | the same |
+| `movies/facets?genre=` | 3,903 ms | 1,805 ms | the same (8 reads: genres with and without the filter) |
+| `movies/facets?q=` | 5,041 ms | 1,892 ms | the same |
+| `movies/facets?maker=` | 6,044 ms | 2,100 ms | also a sort of 565,000 genre names with the language rules of the database |
+| `movies/facets?cup=` | 10,799 ms | 4,633 ms | the cast is looked up per movie in every read; not solved, only done less often |
+
+Facets are the medians of three runs. The facets without a filter and the catalogue lists are answered from a cache that the refresh fills ([response-cache.md](response-cache.md)); a cached facet answer took 70 ms in a fresh process, and eight processes that met a cold cache together ran the queries once.
+
+A filtered facet request still reads the table seven or eight times and is **above the 400 ms target**. The remaining cost is one read of a 333 MB table per value list plus unnesting the genres.
+
 ## JOOXCR-270 controlled HTTP baseline
 
 **Run status — 2026-11-11: invalid; no benchmark was run.** This run did not have authorization for staging activity or current evidence that staging and its host/database load were healthy and quiet. The latest Jira health observation is an HTTP 503 from 2026-10-28; it is historical, not current health evidence. No benchmark route requests were sent. For search, status, movie facets, and performer facets, warm and after-expiry p50/p95, route errors, and staging load are all **not measured**; the <400 ms target is **not assessed**. Earlier measurements below do not satisfy this baseline.

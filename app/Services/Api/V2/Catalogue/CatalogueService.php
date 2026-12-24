@@ -6,6 +6,7 @@ namespace App\Services\Api\V2\Catalogue;
 
 use App\Http\Api\V2\Envelope;
 use App\Repositories\Api\V2\CatalogueRepository;
+use App\Repositories\Api\V2\MovieFacetsRepository;
 use App\Services\Api\V2\Discovery\ReadCache;
 
 /** Movie and performer lists and their facets, in the shapes of the v2 contract. */
@@ -19,6 +20,7 @@ final class CatalogueService
 
     public function __construct(
         private readonly CatalogueRepository $repository,
+        private readonly MovieFacetsRepository $movieFacets,
         private readonly Formatter $formatter,
         private readonly CatalogueFilters $filters,
         private readonly ReadCache $cache,
@@ -85,10 +87,10 @@ final class CatalogueService
     public function movieFacets(array $query): array
     {
         if ($this->filters->filtersMovies($query)) {
-            return $this->repository->movieFacets($query);
+            return $this->movieFacets->facets($query);
         }
 
-        return $this->cache->remember(self::MOVIE_FACETS, ReadCache::UNTIL_REFRESH_SECONDS, fn(): array => $this->repository->movieFacets([]));
+        return $this->cache->remember(self::MOVIE_FACETS, ReadCache::UNTIL_REFRESH_SECONDS, fn(): array => $this->movieFacets->facets([]));
     }
 
     /**
@@ -107,7 +109,7 @@ final class CatalogueService
     /** Recounts the facets of the whole catalogue, the answer every visitor without a filter gets. */
     public function warmFacets(): void
     {
-        $this->cache->refresh(self::MOVIE_FACETS, ReadCache::UNTIL_REFRESH_SECONDS, fn(): array => $this->repository->movieFacets([]));
+        $this->cache->refresh(self::MOVIE_FACETS, ReadCache::UNTIL_REFRESH_SECONDS, fn(): array => $this->movieFacets->facets([]));
         $this->cache->refresh(self::PERFORMER_FACETS, ReadCache::UNTIL_REFRESH_SECONDS, fn(): array => $this->repository->performerFacets([]));
     }
 

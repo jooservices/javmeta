@@ -78,13 +78,25 @@ final class CatalogueListTest extends V2TestCase
 
     public function test_the_movie_facets_count_every_option_against_the_other_filters(): void
     {
-        $this->database->lenient()->answer('unnest(m.genres) g WHERE', [['name' => 'Drama', 'n' => 9]]);
+        $this->database->lenient()->answer('unnest(m.genres)', [['name' => 'Drama', 'n' => 9]])->answer('FILTER', [ReadModelRows::FACET_OPTIONS]);
 
         $response = $this->getJson('/api/v2/movies/facets?maker=Maker')->assertOk();
 
         $response->assertJsonPath('data.genres.0', ['name' => 'Drama', 'n' => 9])->assertJsonPath('data.years', null);
         self::assertSame(['censored', 'uncensored'], array_keys($response->json('data.enums.censored')));
-        self::assertSame(['lt60', 'mid', 'gt120'], array_keys($response->json('data.runtime')));
+        self::assertSame(['lt60' => 1, 'mid' => 2, 'gt120' => 3], $response->json('data.runtime'));
+        $response->assertJsonPath('data.enums.has_magnet', ['1' => 6, '0' => 7]);
+    }
+
+    public function test_the_fixed_options_share_one_read_and_the_genres_are_counted_twice_only_when_filtered(): void
+    {
+        $this->database->lenient()->answer('FILTER', [['lo' => 1999, 'hi' => 2025] + ReadModelRows::FACET_OPTIONS]);
+
+        $this->getJson('/api/v2/movies/facets?maker=Maker&tier_min=2&released_from=2000')->assertOk()->assertJsonPath('data.years', [1999, 2025]);
+        self::assertCount(7, $this->database->queries());
+
+        $this->getJson('/api/v2/movies/facets?genre=Drama')->assertOk();
+        self::assertCount(7 + 8, $this->database->queries());
     }
 
     public function test_the_performer_facets_count_every_option_against_the_other_filters(): void
@@ -99,7 +111,7 @@ final class CatalogueListTest extends V2TestCase
 
     public function test_the_unfiltered_facets_are_answered_from_the_cache_and_filtered_ones_are_not(): void
     {
-        $this->database->lenient()->answer('g AS name', [['name' => 'Drama', 'n' => 9]])->answer('p.cup AS name', [['name' => 'F', 'n' => 3]]);
+        $this->database->lenient()->answer('FILTER', [ReadModelRows::FACET_OPTIONS])->answer('unnest(m.genres)', [['name' => 'Drama', 'n' => 9]])->answer('p.cup AS name', [['name' => 'F', 'n' => 3]]);
         $movies = $this->getJson('/api/v2/movies/facets')->assertOk();
         $performers = $this->getJson('/api/v2/performers/facets')->assertOk();
         $queries = count($this->database->queries());
@@ -117,12 +129,12 @@ final class CatalogueListTest extends V2TestCase
 
     public function test_warming_replaces_the_cached_facets_and_catalogues_so_the_next_visitor_runs_no_query(): void
     {
-        $stale = FakeReadModelDatabase::install()->lenient()->answer('unnest(m.genres)', [['name' => 'Old', 'n' => 1, 'count' => 1, 'cover' => null]]);
+        $stale = FakeReadModelDatabase::install()->lenient()->answer('FILTER', [ReadModelRows::FACET_OPTIONS])->answer('unnest(m.genres)', [['name' => 'Old', 'n' => 1, 'count' => 1, 'cover' => null]]);
         $this->getJson('/api/v2/movies/facets')->assertOk()->assertJsonPath('data.genres.0.name', 'Old');
         $this->getJson('/api/v2/catalogs/genres')->assertOk()->assertJsonPath('data.0.name', 'Old');
         self::assertNotSame([], $stale->queries());
 
-        $this->database = FakeReadModelDatabase::install()->lenient()->answer('unnest(m.genres)', [['name' => 'New', 'n' => 2, 'count' => 2, 'cover' => null]]);
+        $this->database = FakeReadModelDatabase::install()->lenient()->answer('FILTER', [ReadModelRows::FACET_OPTIONS])->answer('unnest(m.genres)', [['name' => 'New', 'n' => 2, 'count' => 2, 'cover' => null]]);
         app(CatalogueWarmer::class)->warm();
         $queries = count($this->database->queries());
 
