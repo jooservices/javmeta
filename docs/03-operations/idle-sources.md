@@ -46,8 +46,13 @@ it as a source that is not due under its cycle.
 ## Crawl coverage
 
 `php artisan crawler:coverage-report [--source=slug]` prints, for each enabled source: the listing pages found and crawled, the detail rows
-pending and done, how long ago the source last stored a new movie, and a verdict. The same figures are published to OpenObserve as
+pending and done, the days the open rows take, how long ago the source last stored a new movie, and a verdict. The same figures are published to OpenObserve as
 `javmeta_crawl_coverage_*` (see [telemetry](telemetry.md)). They come from the queue and the catalog; nothing is stored for them.
+
+**Days to complete** is the open rows of every kind (pending, retry pending, claimed) divided by the pages the source read successfully in
+the last 24 hours (`crawl_stats_hourly.ok`). All kinds count because they share the request gap of the source. It is `unknown` when rows are
+open and nothing was read in those hours. It covers the pages found so far: while lists still lead to new pages it is a lower bound that
+grows with discovery, so read it once the listing and performer rows are mostly done.
 
 A movie is **new for the source that stored it first**: the source of its earliest `movie_sources` row. The time is the exact first sighting
 of the movie (`movies.first_seen_at`), looked back over `queue.coverage_exhausted_after_days` days (default 7). The hourly statistics are not used:
@@ -62,3 +67,5 @@ their per-source movie count is empty, so they cannot say which source found a m
 Detail rows that failed for good are not counted as pending: they are failures, not work left. "Nothing is pending" is a snapshot, so a
 source between two cycles can look exhausted for one run; read the verdict together with the last new item. The report does not act on its
 result; it only says where more crawl capacity may help.
+
+How much of each site's whole catalogue that is, is a different question: see [catalogue coverage](catalog-coverage.md).

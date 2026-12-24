@@ -65,7 +65,7 @@ final class SourceThrottle
 
     /**
      * The gap adapts to what the site answers: rate limits, blocks and challenges double it up to a high ceiling,
-     * timeouts and network errors raise it by half, errors that say nothing about politeness (parse, not found) leave it alone.
+     * timeouts and network errors raise it by half, errors that say nothing about politeness (our own parsing or wiring of a page that was fetched fine, not found) leave it alone.
      */
     public function onFailure(Source|string $source, ?string $errorCode = null, ?string $latencySampleId = null): Source
     {
@@ -89,7 +89,7 @@ final class SourceThrottle
                     $current * 2,
                 ),
                 in_array($errorCode, ['timeout', 'network'], true) => min($maximum, $current * 1.5),
-                in_array($errorCode, ['parse_failed', 'normalization_failed', 'not_found', 'soft404', 'gone', 'unsupported_url', 'ambiguous_url', 'adapter_not_found'], true) => $current,
+                in_array($errorCode, ['parse_failed', 'normalization_failed', 'normalizer_missing', 'not_found', 'soft404', 'gone', 'unsupported_url', 'ambiguous_url', 'adapter_not_found'], true) => $current,
                 default => min($maximum, $current * 2),
             };
 

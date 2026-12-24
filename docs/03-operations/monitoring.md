@@ -298,7 +298,7 @@ therefore report `environment=staging`.
 | JAVMETA Crawl throughput and quality | Pages, new movies and failures per hour, success ratio, fetch duration p50 and p95, failure classes, attempts. |
 | JAVMETA Queues and workers | Queue by lane, kind and status, running, done and failed per minute, oldest due age, Horizon workers, politeness events. |
 | JAVMETA Browser services | FlareSolverr sessions, Playwright queue, active calls and memory, abandoned calls, slot use. |
-| JAVMETA Data growth | Movies, performers, observations per day, coverage per source, completeness. |
+| JAVMETA Data growth | Movies, performers, observations per day, coverage per source, completeness; tab *Catalogue coverage*: size, crawled share and days left per source ([catalogue coverage](catalog-coverage.md)). |
 | JAVMETA Identity merges | Identity events, open reviews, observation conflicts, movies needing review. |
 
 `php artisan observability:import` also imports nine fleet alert rules: `javmeta_throughput_drop`, `javmeta_fetch_error_rate_rise`, `javmeta_queue_due_age_high`, `javmeta_worker_saturation`, `javmeta_failed_jobs_high`, `javmeta_deadlock_detected` (reads the application logs for the word deadlock), `javmeta_browser_overload`, `javmeta_node_disk_high` and `javmeta_metrics_stale` (critical). An alert whose stream has no data yet stays pending until the first publish; rerun the import.

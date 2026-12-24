@@ -1184,16 +1184,16 @@
         },
         {
             "name": "jooservices/crawlerx",
-            "version": "v1.10.1",
+            "version": "v1.10.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/jooservices/crawlerx.git",
-                "reference": "1ef9e59934584197e7b9ce23e94ef0ad9a651694"
+                "reference": "5bcdf2f28922a30c2553ce43ed7c392b503d6b46"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/jooservices/crawlerx/zipball/1ef9e59934584197e7b9ce23e94ef0ad9a651694",
-                "reference": "1ef9e59934584197e7b9ce23e94ef0ad9a651694",
+                "url": "https://api.github.com/repos/jooservices/crawlerx/zipball/5bcdf2f28922a30c2553ce43ed7c392b503d6b46",
+                "reference": "5bcdf2f28922a30c2553ce43ed7c392b503d6b46",
                 "shasum": ""
             },
             "require": {
@@ -1235,9 +1235,10 @@
             "description": "URL-driven crawl and parse library for JAV catalog sites.",
             "support": {
                 "issues": "https://github.com/jooservices/crawlerx/issues",
-                "source": "https://github.com/jooservices/crawlerx/tree/v1.10.1"
+                "source": "https://github.com/jooservices/crawlerx/tree/v1.10.2"
             },
-            "time": "2026-12-10T16:27:40+00:00"
+            "time": "2026-12-24T03:01:24+00:00",
+            "published-time": "2026-12-24T03:07:40+00:00"
         },
         {
             "name": "jooservices/dto",
@@ -12911,5 +12912,5 @@
         "ext-redis": "^6.3"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }

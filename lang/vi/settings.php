@@ -567,6 +567,26 @@ return [
             'label' => 'Nghỉ giữa hai vòng danh sách (giây)',
             'description' => 'Sau khi đọc hết danh sách, chờ rồi bắt đầu lại từ trang 1.',
         ],
+        'crawl__known_pages_limit' => [
+            'label' => 'Dừng sau số trang không có gì mới',
+            'description' => 'Vòng đọc danh sách dừng sau số trang liên tiếp không có mục mới này. Vòng đọc sâu không dùng giới hạn này.',
+        ],
+        'crawl__deep_pass_interval_days' => [
+            'label' => 'Đọc sâu toàn bộ danh sách mỗi (ngày)',
+            'description' => 'Vòng đọc sâu đọc hết mọi trang để tìm mục bị sót; tính từ trang cuối của vòng đọc sâu trước.',
+        ],
+        'crawl__repeated_pages_limit' => [
+            'label' => 'Số trang lặp tối thiểu để kết thúc đọc sâu',
+            'description' => 'Vòng đọc sâu chỉ dừng sớm khi trang web lặp lại nội dung đã biết, và không bao giờ trước số trang liên tiếp không có mục mới này.',
+        ],
+        'crawl__failed_page_retry_hours' => [
+            'label' => 'Thử lại trang danh sách lỗi sau (giờ)',
+            'description' => 'Trang danh sách lỗi (sau trang đầu) được đọc lại sau khoảng này; mỗi lần thử lại, khoảng chờ tăng gấp đôi.',
+        ],
+        'crawl__failed_page_retries' => [
+            'label' => 'Số lần thử lại trang danh sách lỗi',
+            'description' => 'Sau số lần này, trang lỗi chỉ được thử lại khi một vòng đọc sâu đi tới nó. 0 là tắt.',
+        ],
         'crawl__recrawl_after_days' => [
             'label' => 'Crawl lại phim thiếu thông tin sau (ngày)',
             'description' => 'Phim dưới tầng đầy đủ tối thiểu được crawl lại khi lần crawl cuối cũ hơn mức này.',

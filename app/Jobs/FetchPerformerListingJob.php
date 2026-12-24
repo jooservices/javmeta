@@ -11,8 +11,8 @@ use App\Jobs\Middleware\TraceCrawlJob;
 use App\Models\CrawlEvent;
 use App\Models\CrawlQueue;
 use App\Models\Source;
-use App\Services\Crawl\CrawlQueueService;
 use App\Services\Crawl\FetchAttemptRecorder;
+use App\Services\Crawl\ListingPageRecorder;
 use App\Services\Crawl\SourceActivityRecorder;
 use App\Services\Crawl\SourceThrottle;
 use App\Services\Crawler\CrawlerxClient;
@@ -47,7 +47,7 @@ final class FetchPerformerListingJob implements ShouldQueue
         return [TraceCrawlJob::class];
     }
 
-    public function handle(CrawlerxClient $client, CrawlQueueService $queue, SourceActivityRecorder $activity, SourceThrottle $throttle): void
+    public function handle(CrawlerxClient $client, SourceActivityRecorder $activity, SourceThrottle $throttle): void
     {
         $row = $this->queueRow($this->crawlQueueId, CrawlQueue::KIND_PERFORMER_LISTING);
         if (! $row instanceof CrawlQueue || $row->kind !== CrawlQueue::KIND_PERFORMER_LISTING) {
@@ -73,20 +73,8 @@ final class FetchPerformerListingJob implements ShouldQueue
         $list = $result->list;
 
         if ($list->entityType === 'performer') {
-            $enqueued = 0;
-            foreach ($list->items as $item) {
-                $queue->enqueue($item->url, $row->source_slug, CrawlQueue::kindForNextCrawlType($item->nextCrawlType, $list->entityType));
-                $enqueued++;
-            }
-
-            if ($list->pagination->nextUrl !== null) {
-                $queue->enqueue($list->pagination->nextUrl, $row->source_slug, CrawlQueue::KIND_PERFORMER_LISTING);
-            }
-
-            $this->recordEvent($row->source_slug, 'performer_listing_parsed', $row->url, [
-                'items' => count($list->items),
-                'enqueued' => $enqueued,
-            ]);
+            $detail = app(ListingPageRecorder::class)->record($row, $list);
+            $this->recordEvent($row->source_slug, 'performer_listing_parsed', $row->url, $detail);
         } else {
             $this->recordEvent($row->source_slug, CrawlEvent::KIND_PARSE_DRIFT, $row->url, [
                 'entity_type' => $list->entityType,

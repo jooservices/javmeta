@@ -86,7 +86,7 @@ final class FetchDetailJob implements ShouldQueue
             $this->recordEvent($row->source_slug, CrawlEvent::KIND_PARSE_DRIFT, $row->url, ['reason' => 'no_normalizer']);
             $this->markFailed($row, CrawlErrorCode::NormalizerMissing, 'No normalizer for source slug.');
             $activity->recordFailure($source, 'No normalizer for source slug.');
-            $throttle->onFailure($source, null, $latencySampleId);
+            $throttle->onFailure($source, CrawlErrorCode::NormalizerMissing->value, $latencySampleId);
 
             return;
         }
@@ -104,7 +104,7 @@ final class FetchDetailJob implements ShouldQueue
             $this->recordEvent($row->source_slug, CrawlEvent::KIND_PARSE_DRIFT, $row->url, ['reason' => $message]);
             $this->markFailed($row, CrawlErrorCode::ParseFailed, $message);
             $activity->recordFailure($source, $message);
-            $throttle->onFailure($source, null, $latencySampleId);
+            $throttle->onFailure($source, CrawlErrorCode::ParseFailed->value, $latencySampleId);
 
             return;
         } catch (NormalizationFailedException $exception) {
@@ -112,7 +112,7 @@ final class FetchDetailJob implements ShouldQueue
             $this->recordEvent($row->source_slug, CrawlEvent::KIND_PARSE_DRIFT, $row->url, ['reason' => $message]);
             $this->markFailed($row, CrawlErrorCode::NormalizationFailed, $message);
             $activity->recordFailure($source, $message);
-            $throttle->onFailure($source, null, $latencySampleId);
+            $throttle->onFailure($source, CrawlErrorCode::NormalizationFailed->value, $latencySampleId);
 
             return;
         }

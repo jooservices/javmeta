@@ -33,6 +33,15 @@ return [
             // When every listing page of a source has been crawled (the last page has no next page) the
             // listing is started again from page 1 after this many seconds.
             'pause_seconds' => 300,
+            // A pass stops after this many pages in a row without a new item, unless it is a deep pass.
+            'known_pages_limit' => 3,
+            // A deep pass reads every page; the next one starts this many days after the last page of the previous one.
+            'deep_pass_interval_days' => 14,
+            // A deep pass stops only once the site repeats itself, and never before this many pages without a new item.
+            'repeated_pages_limit' => 50,
+            // A failed page behind page one is tried again after this many hours (doubled each time), at most this many times.
+            'failed_page_retry_hours' => 6,
+            'failed_page_retries' => 5,
         ],
         'recrawl' => [
             // A movie whose completeness tier is below `min_tier` is crawled again once its last crawl is older
@@ -84,6 +93,10 @@ return [
             'gap_seconds_min' => 5,
             'gap_seconds_max' => 45,
             'performer_listing_urls' => ['https://www.javdatabase.com/idols/'],
+            // JOOXCR-345: CrawlerX has no movie listing or movie page for this site, but each performer page shows 18 movie
+            // cards with a code and a title; they are stored as they are and `?ipage=N` holds the rest of the list.
+            'performer_movies' => ['further_page_parameter' => 'ipage'],
+            'normalize' => ['title_locale' => 'en'],
         ],
         'javlibrary' => [
             'name' => 'JAVLibrary',
@@ -93,7 +106,13 @@ return [
             'gap_seconds_min' => 5,
             'gap_seconds_max' => 45,
             'movie_listing_urls' => ['https://www.javlibrary.com/en/vl_newrelease.php'],
-            'performer_listing_urls' => ['https://www.javlibrary.com/en/star_list.php'],
+            // JOOXCR-345: vl_newrelease.php ends at page 25, so the catalog is reached through the performers of every letter.
+            'performer_listing_urls' => [
+                'https://www.javlibrary.com/en/star_list.php',
+                ...array_map(static fn(string $letter): string => 'https://www.javlibrary.com/en/star_list.php?prefix=' . $letter, range('A', 'Z')),
+            ],
+            // mode=2 is the option "everything (by date)" of the performer page; the listing queues 20 movies per request.
+            'performer_movies' => ['listing_url' => 'https://www.javlibrary.com/en/vl_star.php?&mode=2&s={id}'],
             'normalize' => ['title_locale' => 'en'],
         ],
         'javbus' => [
@@ -594,6 +613,426 @@ return [
             'gap_seconds_min' => 4,
             'gap_seconds_max' => 60,
             'movie_listing_urls' => ['https://yuira.jp/products/'],
+        ],
+        'asagei' => [
+            'name' => 'Asagei Plus',
+            'base_url' => 'https://www.asagei.com',
+            'priority' => 530,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 10,
+            'gap_seconds_min' => 5,
+            'gap_seconds_max' => 60,
+            'gallery_listing_urls' => ['https://www.asagei.com/tag/%E3%82%B0%E3%83%A9%E3%83%93%E3%82%A2'],
+        ],
+        'avactress' => [
+            'name' => 'AV-Actress',
+            'base_url' => 'https://av-actress.com',
+            'priority' => 540,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 10,
+            'gap_seconds_min' => 5,
+            'gap_seconds_max' => 60,
+            'performer_listing_urls' => ['https://av-actress.com/new'],
+        ],
+        'befreebe' => [
+            'name' => 'BeFreeBe',
+            'base_url' => 'https://befreebe.com',
+            'priority' => 550,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://befreebe.com/works/date'],
+        ],
+        'bi' => [
+            'name' => 'BI',
+            'base_url' => 'https://bi-av.com',
+            'priority' => 560,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://bi-av.com/works/date'],
+        ],
+        'bibian' => [
+            'name' => 'BIBIAN',
+            'base_url' => 'https://bibian-av.com',
+            'priority' => 570,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://bibian-av.com/works/date'],
+        ],
+        'bomb' => [
+            'name' => 'BOMB.tv',
+            'base_url' => 'https://www.bomb.tv',
+            'priority' => 580,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'gallery_listing_urls' => ['https://www.bomb.tv/plus/index.html'],
+        ],
+        'dahlia' => [
+            'name' => 'DAHLIA',
+            'base_url' => 'https://dahlia-av.jp',
+            'priority' => 600,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://dahlia-av.jp/work/'],
+        ],
+        'dandy' => [
+            'name' => 'DANDY GROUP',
+            'base_url' => 'https://www.choi-waru.com',
+            'priority' => 610,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://www.choi-waru.com/dandy/works/'],
+        ],
+        'deeps' => [
+            'name' => 'DEEP\'S',
+            'base_url' => 'https://deeps.net',
+            'priority' => 620,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://deeps.net/item/'],
+        ],
+        'ebody' => [
+            'name' => 'E-BODY',
+            'base_url' => 'https://av-e-body.com',
+            'priority' => 630,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://av-e-body.com/works/date'],
+        ],
+        'falenogroup' => [
+            'name' => 'FALENO GROUP',
+            'base_url' => 'https://falenogroup.com',
+            'priority' => 640,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://falenogroup.com/work/'],
+        ],
+        'gravurech' => [
+            'name' => 'Gravure-ch',
+            'base_url' => 'https://gravure-ch.com',
+            'priority' => 650,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 10,
+            'gap_seconds_min' => 5,
+            'gap_seconds_max' => 60,
+            'gallery_listing_urls' => ['https://gravure-ch.com/search/new/photo'],
+        ],
+        'hajimekikaku' => [
+            'name' => 'Hajime Kikaku',
+            'base_url' => 'https://hajimekikaku.com',
+            'priority' => 660,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://hajimekikaku.com/works/date'],
+        ],
+        'hhh' => [
+            'name' => 'HHH',
+            'base_url' => 'https://hhh-av.com',
+            'priority' => 670,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://hhh-av.com/works/date'],
+        ],
+        'honnaka' => [
+            'name' => 'HONNAKA',
+            'base_url' => 'https://honnaka.jp',
+            'priority' => 680,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://honnaka.jp/works/date'],
+        ],
+        'indies' => [
+            'name' => 'Indies',
+            'base_url' => 'https://www.indies-av.co.jp',
+            'priority' => 690,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            // The site lists titles per month (/ym/YYYYMM/), so this seed has to follow the month.
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://www.indies-av.co.jp/ym/202612/'],
+        ],
+        'jav321' => [
+            'name' => 'Jav321',
+            'base_url' => 'https://www.jav321.com',
+            'priority' => 700,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 10,
+            'gap_seconds_min' => 5,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://www.jav321.com/list/release_date/1'],
+        ],
+        'javmenu' => [
+            'name' => 'JAVMenu',
+            'base_url' => 'https://javmenu.com',
+            'priority' => 710,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://javmenu.com/censored'],
+        ],
+        'kirakira' => [
+            'name' => 'kira*kira',
+            'base_url' => 'https://kirakira-av.com',
+            'priority' => 720,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://kirakira-av.com/works/date'],
+        ],
+        'materiall' => [
+            'name' => 'Materiall',
+            'base_url' => 'https://materiall.jp',
+            'priority' => 730,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://materiall.jp/work/'],
+        ],
+        'mgstage' => [
+            'name' => 'MGStage',
+            'base_url' => 'https://www.mgstage.com',
+            'priority' => 740,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            // Answers HTTP 403 to the production nodes (checked 2026-12-23): keep it switched off until that is solved.
+            'enabled' => false,
+            'gap_seconds_default' => 10,
+            'gap_seconds_min' => 5,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://www.mgstage.com/search/cSearch.php?search_word=&sort=new&list_cnt=30&type=top'],
+        ],
+        'miman' => [
+            'name' => 'MIMAN',
+            'base_url' => 'https://miman.jp',
+            'priority' => 750,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://miman.jp/works/date'],
+        ],
+        'mko' => [
+            'name' => 'MKO LABO',
+            'base_url' => 'https://mko-labo.net',
+            'priority' => 760,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://mko-labo.net/works/date'],
+        ],
+        'muku' => [
+            'name' => 'MUKU',
+            'base_url' => 'https://muku.tv',
+            'priority' => 770,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://muku.tv/works/date'],
+        ],
+        'mvg' => [
+            'name' => 'MVG',
+            'base_url' => 'https://mvg.jp',
+            'priority' => 780,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://mvg.jp/works/date'],
+        ],
+        'nanpajapan' => [
+            'name' => 'NANPA JAPAN',
+            'base_url' => 'https://nanpa-japan.jp',
+            'priority' => 790,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://nanpa-japan.jp/works/date'],
+        ],
+        'next11' => [
+            'name' => 'Next11',
+            'base_url' => 'https://next11.co.jp',
+            'priority' => 800,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 10,
+            'gap_seconds_min' => 5,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://next11.co.jp/products/list.php?category_id=4343'],
+        ],
+        'opera' => [
+            'name' => 'OPERA',
+            'base_url' => 'https://av-opera.jp',
+            'priority' => 810,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://av-opera.jp/works/date'],
+        ],
+        'oppai' => [
+            'name' => 'OPPAI',
+            'base_url' => 'https://oppai-av.com',
+            'priority' => 820,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://oppai-av.com/works/date'],
+        ],
+        'plum' => [
+            'name' => 'PLUM',
+            'base_url' => 'https://www.plum-web.com',
+            'priority' => 830,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 10,
+            'gap_seconds_min' => 5,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://www.plum-web.com/', 'https://www.plum-web.com/series/puw/'],
+        ],
+        'rocket' => [
+            'name' => 'ROCKET',
+            'base_url' => 'https://rocket-inc.net',
+            'priority' => 840,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://rocket-inc.net/works/'],
+        ],
+        'rookie' => [
+            'name' => 'ROOKIE',
+            'base_url' => 'https://rookie-av.jp',
+            'priority' => 850,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://rookie-av.jp/works/date'],
+        ],
+        'smartflash' => [
+            'name' => 'Smart FLASH',
+            'base_url' => 'https://smart-flash.jp',
+            'priority' => 860,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 10,
+            'gap_seconds_min' => 5,
+            'gap_seconds_max' => 60,
+            'gallery_listing_urls' => ['https://smart-flash.jp/gravure/idol/'],
+        ],
+        'tameikegoro' => [
+            'name' => 'Tameike Goro',
+            'base_url' => 'https://tameikegoro.jp',
+            'priority' => 870,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://tameikegoro.jp/works/date'],
+        ],
+        'tosatsu' => [
+            'name' => 'TO-SATSU',
+            'base_url' => 'https://to-satsu.com',
+            'priority' => 880,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://to-satsu.com/works/date'],
+        ],
+        'vav' => [
+            'name' => 'V-AV',
+            'base_url' => 'https://v-av.com',
+            'priority' => 890,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://v-av.com/works/date'],
+        ],
+        'wanz' => [
+            'name' => 'WANZ FACTORY',
+            'base_url' => 'https://wanz-factory.com',
+            'priority' => 900,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 8,
+            'gap_seconds_min' => 4,
+            'gap_seconds_max' => 60,
+            'movie_listing_urls' => ['https://wanz-factory.com/works/date'],
+        ],
+        'wpb' => [
+            'name' => 'WPB Web Gravure',
+            'base_url' => 'https://wpb.shueisha.co.jp',
+            'priority' => 920,
+            // Registered by JOOXCR-755 and switched on by hand (crawler:source-toggle).
+            'enabled' => false,
+            'gap_seconds_default' => 10,
+            'gap_seconds_min' => 5,
+            'gap_seconds_max' => 60,
+            'gallery_listing_urls' => ['https://wpb.shueisha.co.jp/gravure/list/'],
         ],
     ],
 ];

@@ -85,4 +85,38 @@ final class CrawlerxFetchMethodPlanTest extends TestCase
 
         self::assertSame(FetchMethod::Http, $options->fetch?->chain?->methods[0] ?? null);
     }
+
+    public function test_failing_http_is_moved_after_flare_in_the_real_fetch_chain_and_probed_periodically(): void
+    {
+        config()->set(['javmeta_queues.fetch_method_window_size' => 4, 'javmeta_queues.fetch_method_failure_threshold' => 3, 'javmeta_queues.fetch_method_probe_interval' => 3]);
+        $preference = app(FetchMethodPreference::class);
+        for ($attempt = 0; $attempt < 4; $attempt++) {
+            $preference->recordAttempts('missav', 'missav.ws', [
+                ['method' => 'http', 'outcome' => 'error'],
+                ['method' => 'flaresolverr', 'outcome' => 'ok'],
+            ]);
+        }
+        $plan = app(CrawlerxFetchMethodPlan::class);
+
+        $first = $plan->optionsFor('missav', 'https://missav.ws/x', 150);
+        $plan->optionsFor('missav', 'https://missav.ws/x', 150);
+        $probe = $plan->optionsFor('missav', 'https://missav.ws/x', 150);
+
+        self::assertSame(
+            [FetchMethod::Flaresolverr, FetchMethod::Playwright, FetchMethod::Http],
+            $first->fetch?->chain?->methods,
+        );
+        self::assertNull($probe->fetch?->chain);
+    }
+
+    public function test_source_where_http_works_keeps_its_default_chain(): void
+    {
+        config()->set(['javmeta_queues.fetch_method_window_size' => 4, 'javmeta_queues.fetch_method_failure_threshold' => 3]);
+        $preference = app(FetchMethodPreference::class);
+        foreach ([true, true, false, true] as $ok) {
+            $preference->recordAttempts('missav', 'missav.ws', [['method' => 'http', 'outcome' => $ok ? 'ok' : 'error']]);
+        }
+
+        self::assertNull(app(CrawlerxFetchMethodPlan::class)->optionsFor('missav', 'https://missav.ws/x', 150)->fetch?->chain);
+    }
 }
