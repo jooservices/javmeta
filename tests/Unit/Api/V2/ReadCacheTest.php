@@ -183,14 +183,32 @@ final class ReadCacheTest extends TestCase
         $store = FlakyCacheStore::install();
         $cache = new ReadCache();
         $cache->remember('words', 60, static fn(): array => ['old']);
-        $store->fail('put', 'api-v2:words', 'refuse');
+        // skip: 1 lets the generation write (the first put of this key family) through; the answer write is the one refused.
+        $store->fail('put', 'api-v2:words', 'refuse', 1);
 
         try {
             $cache->refresh('words', 60, static fn(): array => ['new']);
             self::fail('A refused write must fail the refresh.');
-        } catch (RuntimeException) {
+        } catch (RuntimeException $exception) {
+            self::assertSame('The cache refused the answer of words.', $exception->getMessage());
             self::assertSame(['old'], Cache::get('api-v2:words'));
         }
+    }
+
+    public function test_a_refresh_that_a_later_refresh_has_superseded_does_not_overwrite_the_newer_answer(): void
+    {
+        Sleep::fake(syncWithCarbon: true);
+        $cache = new ReadCache();
+
+        // Refresh A read older data and stalls; refresh B starts meanwhile, waits out the lock, and stores the newer answer.
+        $older = $cache->refresh('words', 60, static function () use ($cache): array {
+            $cache->refresh('words', 60, static fn(): array => ['newer']);
+
+            return ['older'];
+        });
+
+        self::assertSame(['older'], $older);
+        self::assertSame(['newer'], Cache::get('api-v2:words'));
     }
 
     public function test_a_build_that_started_before_a_refresh_does_not_overwrite_the_refreshed_answer(): void

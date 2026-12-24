@@ -30,6 +30,9 @@ final class ReadCache
     /** Lifetime of the refresh generation: it only has to outlive a build. */
     private const GENERATION_SECONDS = 86_400;
 
+    /** The check of the generation and the write of the answer happen under one short lock. */
+    private const PUBLISH_SECONDS = 10;
+
     /**
      * The cached answer, or a computed one. Callers that meet a cold key together wait for the first of them, so the
      * database runs the query once; a build that takes longer than the wait no longer holds the others back.
@@ -86,12 +89,15 @@ final class ReadCache
         }
 
         try {
+            // The order of refreshes is fixed before the answer is read: a later refresh holds a later generation.
+            $generation = $this->bumpGeneration($key);
             $value = $compute();
-            $this->bumpGeneration($key);
 
-            if (! Cache::put(self::PREFIX . $key, $value, $seconds)) {
-                throw new RuntimeException("The cache refused the answer of {$key}.");
-            }
+            $this->publish($key, $generation, function () use ($key, $value, $seconds): void {
+                if (! Cache::put(self::PREFIX . $key, $value, $seconds)) {
+                    throw new RuntimeException("The cache refused the answer of {$key}.");
+                }
+            });
 
             return $value;
         } finally {
@@ -121,9 +127,9 @@ final class ReadCache
 
         try {
             // A refresh that ran meanwhile holds newer data: this older answer is returned but not stored.
-            if ($this->generation($key) === $generation) {
+            $this->publish($key, $generation, static function () use ($key, $value, $seconds): void {
                 Cache::put(self::PREFIX . $key, $value, $seconds);
-            }
+            });
         } catch (Throwable) {
             // Storing is an optimization; the answer is already computed.
         }
@@ -136,10 +142,34 @@ final class ReadCache
         return Cache::get(self::PREFIX . $key . ':generation');
     }
 
-    private function bumpGeneration(string $key): void
+    private function bumpGeneration(string $key): string
     {
-        if (! Cache::put(self::PREFIX . $key . ':generation', Str::uuid()->toString(), self::GENERATION_SECONDS)) {
+        $generation = Str::uuid()->toString();
+
+        if (! Cache::put(self::PREFIX . $key . ':generation', $generation, self::GENERATION_SECONDS)) {
             throw new RuntimeException("The cache refused the generation of {$key}.");
+        }
+
+        return $generation;
+    }
+
+    /**
+     * Runs $write only while $generation is still the current one. Check and write share one lock, so a refresh that
+     * advanced the generation cannot be overwritten between the two; a lock that cannot be taken fails the caller.
+     *
+     * @param Closure(): void $write
+     */
+    private function publish(string $key, mixed $generation, Closure $write): void
+    {
+        $lock = Cache::lock(self::PREFIX . $key . ':publish', self::PUBLISH_SECONDS);
+        $lock->block(self::PUBLISH_SECONDS);
+
+        try {
+            if ($this->generation($key) === $generation) {
+                $write();
+            }
+        } finally {
+            $this->release($lock);
         }
     }
 

@@ -25,7 +25,7 @@ final class FlakyCacheStore extends ArrayStore
         return $store;
     }
 
-    /** @param 'get'|'put'|'lock'|'release' $op @param 'throw'|'refuse' $mode refuse = put answers false; $skip = matching calls that still succeed first */
+    /** @param 'get'|'put'|'forget'|'lock'|'release' $op @param 'throw'|'refuse' $mode refuse = put or forget answers false and changes nothing; $skip = matching calls that still succeed first */
     public function fail(string $op, string $needle = '', string $mode = 'throw', int $skip = 0): self
     {
         $this->rules[] = ['op' => $op, 'needle' => $needle, 'mode' => $mode, 'skip' => $skip];
@@ -71,6 +71,11 @@ final class FlakyCacheStore extends ArrayStore
     public function put($key, $value, $seconds)
     {
         return $this->hit('put', $key) ? false : parent::put($key, $value, $seconds);
+    }
+
+    public function forget($key)
+    {
+        return $this->hit('forget', $key) ? false : parent::forget($key);
     }
 
     public function lock($name, $seconds = 0, $owner = null)
