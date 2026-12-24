@@ -4,6 +4,20 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [1.7.0] - 2026-12-24
+
+### Added
+
+- JAV Database stores its movie listing `/movies/` (27,174 pages of 18 movies, about 489,000 movies): each movie is stored from its card with code, title, date and thumbnail. Its pages have no detail page in CrawlerX, so no detail row is queued, and a source that sets `listing_items_terminal` ends a shallow listing pass after the configured number of pages without a movie the source did not have (JOOXCR-765).
+
+### Changed
+
+- Require CrawlerX 1.11.0, which reads the JAV Database movie listing (JOOXCR-761).
+
+### Database migrations
+
+None. Rolling back to v1.6.0 needs no schema change.
+
 ## [1.6.0] - 2026-12-24
 
 ### Added
