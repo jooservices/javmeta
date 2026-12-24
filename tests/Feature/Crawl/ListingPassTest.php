@@ -8,6 +8,7 @@ use App\Jobs\FetchListingJob;
 use App\Jobs\FetchPerformerListingJob;
 use App\Models\CrawlEvent;
 use App\Models\CrawlQueue;
+use App\Services\Crawl\ListingPassState;
 use App\Services\Crawler\CrawlerxClient;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -340,6 +341,65 @@ final class ListingPassTest extends TestCase
         self::assertSame([], $this->client->pages, 'The second pass found nothing new, although it queued the nested listing again.');
     }
 
+    public function test_a_dead_page_one_does_not_block_the_passes_of_the_other_page_ones(): void
+    {
+        $this->site(self::MOVIES, static fn(int $page): ?array => $page === 100 ? null : ['items' => ['p' . $page], 'next' => $page < 20]);
+        config(['javmeta_sources.sources.' . $this->source . '.movie_listing_urls' => [$this->seedUrl, $this->client->pageUrl(100)]]);
+        $this->row(1, CrawlQueue::STATUS_DONE, ['next_attempt_at' => now()]);
+        $this->row(100, CrawlQueue::STATUS_FAILED, ['last_failed_at' => now()->subMinutes(30), 'error_code' => 'parse_failed', 'last_error' => 'x']);
+
+        for ($minute = 0; $minute < 60 * 24; $minute += 10) {
+            $this->crawl();
+            $this->travel(10)->minutes();
+        }
+
+        $reads = array_count_values($this->client->pages);
+        self::assertArrayHasKey(20, $reads, 'The healthy listing gets its deep pass.');
+        self::assertGreaterThan(20, $reads[2], 'Its later passes start as well.');
+        self::assertLessThanOrEqual(25, max($reads), 'No page is read more than about once per freshness interval.');
+    }
+
+    public function test_a_deep_pass_carries_on_through_pages_a_shallow_pass_has_just_read(): void
+    {
+        $this->startDeepPassBehindShallowPages(static fn(int $page): array => ['items' => ['p' . $page], 'next' => $page < 20]);
+
+        $this->crawl();
+
+        self::assertSame(range(1, 20), $this->client->pages);
+    }
+
+    public function test_a_deep_pass_through_finished_pages_ends_when_the_pagination_runs_in_a_circle(): void
+    {
+        $this->startDeepPassBehindShallowPages(static fn(int $page): array => ['items' => ['p' . $page], 'next' => $page < 20 ? true : 2]);
+
+        $this->crawl(200);
+
+        self::assertSame(range(1, 20), $this->client->pages, 'A page the deep pass has read is not opened again.');
+    }
+
+    public function test_a_deep_pass_reads_a_long_index_that_shows_only_nested_listings(): void
+    {
+        $this->site(self::PERFORMERS, static fn(int $page): array => $page < 100
+            ? ['items' => ['index#page=' . (100 + $page)], 'next' => $page < 20, 'type' => CrawlQueue::KIND_PERFORMER_LISTING]
+            : ['items' => ['q' . $page], 'next' => false]);
+
+        $this->crawl(200);
+
+        $this->assertDatabaseHas('crawl_queue', ['url' => 'https://items.test/q120']);
+    }
+
+    public function test_an_endless_index_that_repeats_its_nested_listings_in_turn_ends(): void
+    {
+        $this->site(self::PERFORMERS, static fn(int $page): array => $page < 1000
+            ? ['items' => ['index#page=' . (1000 + $page % 3)], 'next' => true, 'type' => CrawlQueue::KIND_PERFORMER_LISTING]
+            : ['items' => ['q' . $page], 'next' => false]);
+
+        $this->crawl(200);
+
+        self::assertNotNull($this->page(8));
+        self::assertNull($this->page(9), 'Five pages without a listing that this pass had not queued.');
+    }
+
     public function test_a_failed_page_one_is_not_read_again_before_the_freshness_interval(): void
     {
         $this->site(self::MOVIES, static fn(int $page): ?array => null);
@@ -356,8 +416,29 @@ final class ListingPassTest extends TestCase
     }
 
     /**
+     * Pages 2 to 4 were read by a shallow pass while page one waits for its deep pass.
+     *
+     * @param Closure(int): (array{items: list<string>, next: bool|int, type?: string}|null) $site
+     */
+    private function startDeepPassBehindShallowPages(Closure $site): void
+    {
+        $this->site(self::MOVIES, $site);
+        foreach (range(1, 20) as $page) {
+            CrawlQueue::factory()->create(['source_slug' => $this->source, 'url' => 'https://items.test/p' . $page, 'kind' => CrawlQueue::KIND_DETAIL, 'status' => CrawlQueue::STATUS_DONE]);
+        }
+        $this->row(1, CrawlQueue::STATUS_PENDING, ['next_attempt_at' => now()->addDay()]);
+        $this->row(2, CrawlQueue::STATUS_PENDING);
+        app(ListingPassState::class)->startShallow($this->source, $this->client->pageUrl(2));
+        $this->crawl();
+        self::assertSame([2, 3, 4], $this->client->pages);
+
+        $this->client->pages = [];
+        $this->travel(1)->days();
+    }
+
+    /**
      * @param array{string, string, string, string} $listing
-     * @param Closure(int): (array{items: list<string>, next: bool, type?: string}|null) $site
+     * @param Closure(int): (array{items: list<string>, next: bool|int, type?: string}|null) $site
      */
     private function site(array $listing, Closure $site): void
     {

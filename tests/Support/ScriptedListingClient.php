@@ -12,13 +12,13 @@ use JOOservices\CrawlerX\Dto\CrawlItemResultDto;
 use JOOservices\CrawlerX\Dto\CrawlListResultDto;
 use JOOservices\CrawlerX\Dto\CrawlPaginationDto;
 
-/** A site whose listing pages come from a callback: page number => item names and whether a next page is offered. */
+/** A site whose listing pages come from a callback: page number => item names and whether a next page is offered (a number names another page than the following one). */
 final class ScriptedListingClient extends CrawlerxClient
 {
     /** @var list<int> the pages that were fetched, in order */
     public array $pages = [];
 
-    /** @param Closure(int): (array{items: list<string>, next: bool, type?: string}|null) $site null is a page that cannot be parsed */
+    /** @param Closure(int): (array{items: list<string>, next: bool|int, type?: string}|null) $site null is a page that cannot be parsed */
     public function __construct(private readonly string $seedUrl, private readonly string $entityType, public Closure $site) {}
 
     public function pageUrl(int $page): string
@@ -35,6 +35,8 @@ final class ScriptedListingClient extends CrawlerxClient
             return CrawlerxFetchResult::failure(self::ERROR_PARSE_FAILED, 'Broken page.');
         }
 
+        $next = is_int($content['next']) ? $content['next'] : ($content['next'] ? $page + 1 : null);
+
         return CrawlerxFetchResult::success(new CrawlListResultDto(
             url: (string) $row->url,
             page: $page,
@@ -48,9 +50,9 @@ final class ScriptedListingClient extends CrawlerxClient
             pagination: new CrawlPaginationDto(
                 currentPage: $page,
                 lastPage: null,
-                nextPage: $content['next'] ? $page + 1 : null,
-                nextUrl: $content['next'] ? $this->pageUrl($page + 1) : null,
-                hasNextPage: $content['next'],
+                nextPage: $next,
+                nextUrl: $next === null ? null : $this->pageUrl($next),
+                hasNextPage: $next !== null,
             ),
         ));
     }

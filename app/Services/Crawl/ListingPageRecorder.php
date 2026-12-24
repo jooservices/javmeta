@@ -35,9 +35,9 @@ final class ListingPageRecorder
         $source = (string) $row->source_slug;
         $kind = (string) $row->kind;
         $chain = $this->state->chain($source, (string) $row->url);
-        [$urls, $newItems] = $this->enqueueItems($source, $list, $chain['deep']);
+        [$urls, $items, $newItems, $newListings] = $this->enqueueItems($source, $list, $chain['deep']);
 
-        $chain = $this->advance($chain, $urls, $newItems);
+        $chain = $this->advance($chain, $urls, $items, $newItems, $newListings);
         $ended = $list->pagination->nextUrl === null ? null : $this->endReason($chain, $source, $kind);
         if ($list->pagination->nextUrl !== null && $ended === null) {
             $this->enqueueNextPage($list->pagination->nextUrl, $source, $kind, $chain, $newItems);
@@ -46,6 +46,7 @@ final class ListingPageRecorder
         if ($chain['deep']) {
             $this->state->touchDeepPass($source, $kind);
         }
+        $this->state->recordRead($source, (string) $row->url, $chain['deep']);
         $this->state->recordPage($source, $kind, $newItems > 0);
         $this->state->forgetPageRetries((int) $row->id);
         $this->state->forgetChain($source, (string) $row->url);
@@ -63,44 +64,51 @@ final class ListingPageRecorder
     /**
      * Only movies, performers and galleries count as items: rows of nested listings are deleted and queued again by every pass.
      *
-     * @return array{0: list<string>, 1: int} the distinct item URLs of the page and how many of them were unknown
+     * @return array{0: list<string>, 1: int, 2: int, 3: int} the distinct URLs of the page, how many are items, how many items were unknown, and how many nested listings this pass had not queued
      */
     private function enqueueItems(string $source, CrawlListResultDto $list, bool $deep): array
     {
         $urls = [];
+        $items = [];
         $new = 0;
+        $newListings = 0;
         foreach ($list->items as $item) {
             $kind = CrawlQueue::kindForNextCrawlType($item->nextCrawlType, $list->entityType);
             $created = $this->queue->enqueue($item->url, $source, $kind)->wasRecentlyCreated;
+            $urls[$item->url] = $item->url;
             if (in_array($kind, self::LISTING_KINDS, true)) {
+                $newListings += $created ? 1 : 0;
                 if ($created && ! $deep) {
                     $this->state->startShallow($source, $item->url);
                 }
 
                 continue;
             }
-            $urls[$item->url] = $item->url;
+            $items[$item->url] = true;
             $new += $created ? 1 : 0;
         }
 
-        return [array_values($urls), $new];
+        return [array_values($urls), count($items), $new, $newListings];
     }
 
     /**
+     * A page repeats the site when it shows the same URLs as the page before it, or only nested listings this pass has queued already.
+     *
      * @param Chain $chain
      * @param list<string> $urls
      * @return Chain
      */
-    private function advance(array $chain, array $urls, int $newItems): array
+    private function advance(array $chain, array $urls, int $items, int $newItems, int $newListings): array
     {
         sort($urls);
         $print = hash('sha256', implode("\n", $urls));
-        $repeats = $newItems === 0 && $print === $chain['print'] ? $chain['repeats'] + 1 : 0;
+        $onlyQueuedListings = $urls !== [] && $items === 0 && $newListings === 0;
+        $repeats = $newItems === 0 && ($onlyQueuedListings || $print === $chain['print']) ? $chain['repeats'] + 1 : 0;
 
         return [
             'deep' => $chain['deep'],
             'pages' => $newItems === 0 ? $chain['pages'] + 1 : 0,
-            'items' => $newItems === 0 ? $chain['items'] + count($urls) : 0,
+            'items' => $newItems === 0 ? $chain['items'] + $items : 0,
             'known' => $newItems === 0 ? $chain['known'] : 0,
             'print' => $print,
             'repeats' => $repeats,
@@ -162,8 +170,10 @@ final class ListingPageRecorder
         }
 
         if ($next->status === CrawlQueue::STATUS_DONE) {
-            // New items push older ones onto a page this loop has read already.
-            if (! $chain['deep'] && $newItems > 0 && $this->queue->reopenListingPage($next)) {
+            // New items push older ones onto a page this loop has read already. A deep pass goes on through the pages a shallow one
+            // has read; its own reading clears that mark, so it opens a page once and cannot run in a circle.
+            $readAgain = $chain['deep'] ? $this->state->wasReadShallow($source, $url) : $newItems > 0;
+            if ($readAgain && $this->queue->reopenListingPage($next)) {
                 $this->state->handOver($source, $url, $chain);
             }
 

@@ -93,7 +93,7 @@ final class CrawlQueueService
      * page: the finished page rows are removed (so the pages can be queued again), the seed pages are reset and
      * they wait the configured pause. Detail rows are left alone: the movies already known stay known, new ones
      * are queued as the pages are read again. A pass that found nothing new, or whose page one failed, waits for the
-     * freshness interval instead of the pause. The new pass reads every page only when a deep pass is due.
+     * freshness interval of the first seed instead of the pause. The new pass reads every page only when a deep pass is due.
      *
      * @param  list<string>  $seedUrls
      */
@@ -107,7 +107,8 @@ final class CrawlQueueService
         $seeds = $this->queueRepository()->listingRows($sourceSlug, $kind, $seedUrls);
         $waitsForInterval = $state->passFoundNothing($sourceSlug, $kind) || $seeds->contains('status', CrawlQueue::STATUS_FAILED);
         $interval = $this->freshIntervalMinutes();
-        if ($waitsForInterval && $seeds->contains(fn(CrawlQueue $seed): bool => ! $this->queueRepository()->listingSeedIsDue($seed, $interval))) {
+        // One due seed is enough: seeds are read at different times, so waiting for all of them could wait for ever.
+        if ($waitsForInterval && $seeds->isNotEmpty() && ! $seeds->contains(fn(CrawlQueue $seed): bool => $this->queueRepository()->listingSeedIsDue($seed, $interval))) {
             return false;
         }
         $pause = $waitsForInterval ? 0 : max(0, (int) config('javmeta_sources.defaults.loop.pause_seconds', 300));

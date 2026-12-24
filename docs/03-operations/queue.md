@@ -97,7 +97,7 @@ Each stale claim reclaimed before worker start creates a `queue_reclaimed_withou
 A pass reads a listing from page one through the `next` links. When no page of the chain is open any more, `crawler:seed` removes
 the finished page rows and starts the next pass. A pass that found a new item is followed by the next one after
 `crawl.loop_pause_seconds` (default `300`). A pass that found nothing, or whose page one failed, is repeated only when page one is
-due again after `crawl.fresh_interval_minutes`. An item is new when its movie, performer or gallery URL was not in `crawl_queue`
+due again after `crawl.fresh_interval_minutes`; with several page ones, the first one that is due starts the pass for all of them. An item is new when its movie, performer or gallery URL was not in `crawl_queue`
 for that source.
 
 | Pass | When | Where it ends |
@@ -108,7 +108,8 @@ for that source.
 A deep pass does not stop because its items are known: they may be the part an interrupted pass had already read. It stops only
 after at least `crawl.repeated_pages_limit` pages in a row (default 50) without a new item **and** one of these:
 
-- the page has shown exactly the same items (or none) that many times in a row; or
+- the page has shown exactly the same items and nested listings (or none), or only nested listings this pass had already queued,
+  that many times in a row; or
 - those pages showed more items than the source has in the queue, plus an allowance of that many pages. A listing that makes
   progress shows each known item once, so more than that is repetition.
 
@@ -116,6 +117,8 @@ A site that invents new item URLs without end is not detected by this rule.
 
 The hourly refresh of page one is always shallow and leaves an open chain alone. When such a pass finds new items and the next page
 was already read in this loop, that page is read again, because the new items have pushed older ones onto it.
+
+A deep pass that meets a finished page reads it again when a shallow pass read it last, and ends there when a deep pass did.
 
 ### Failed listing pages
 
