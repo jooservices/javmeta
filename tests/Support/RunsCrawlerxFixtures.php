@@ -53,6 +53,10 @@ trait RunsCrawlerxFixtures
 
     protected function fakeCrawlerxHttp(): void
     {
+        // The date walker's polite pause is recorded, not slept (see RecordedCrawlerxDelays).
+        require_once __DIR__ . '/crawlerx-date-gap.php';
+        RecordedCrawlerxDelays::reset();
+
         // Unmatched requests get the registry default (404).
         $this->crawlerxHttp = ClientBuilder::fake();
     }
