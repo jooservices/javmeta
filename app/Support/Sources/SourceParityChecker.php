@@ -9,7 +9,7 @@ namespace App\Support\Sources;
  * so a site cannot be silently missing or half-wired.
  *
  * Requirements derived from crawlerx capabilities:
- *  - movie:     both "listing" and "detail" -> movie_listing_urls
+ *  - movie:     "listing" plus "detail", or a terminal listing -> movie_listing_urls
  *  - performer: "performer_listing" or "performer_detail" -> performer_listing_urls
  *  - gallery:   "gallery" -> gallery_urls or gallery_listing_urls
  */
@@ -54,7 +54,7 @@ final class SourceParityChecker
                 continue;
             }
 
-            $required = $this->requirements($capabilities);
+            $required = $this->requirements($capabilities, ($sources[$slug]['listing_items_terminal'] ?? false) === true);
             $configured = $this->configured($sources[$slug]);
 
             foreach ([self::MOVIE, self::PERFORMER, self::GALLERY] as $requirement) {
@@ -83,11 +83,12 @@ final class SourceParityChecker
      * @param  list<string>  $capabilities
      * @return list<string>
      */
-    private function requirements(array $capabilities): array
+    private function requirements(array $capabilities, bool $listingItemsTerminal): array
     {
         $required = [];
 
-        if (in_array('listing', $capabilities, true) && in_array('detail', $capabilities, true)) {
+        if (in_array('listing', $capabilities, true)
+            && (in_array('detail', $capabilities, true) || $listingItemsTerminal)) {
             $required[] = self::MOVIE;
         }
         if (array_intersect(['performer_listing', 'performer_detail'], $capabilities) !== []) {

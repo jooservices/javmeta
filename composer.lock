@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "0b1ad4b0757d921605997d691a301c6c",
+    "content-hash": "a2731d8b009a44d8e438f1b11fe4688d",
     "packages": [
         {
             "name": "brick/math",
@@ -1184,16 +1184,16 @@
         },
         {
             "name": "jooservices/crawlerx",
-            "version": "v1.10.1",
+            "version": "v1.11.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/jooservices/crawlerx.git",
-                "reference": "1ef9e59934584197e7b9ce23e94ef0ad9a651694"
+                "reference": "b2b8e42a408db55e1f08c93d41e5454d7ecebd4e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/jooservices/crawlerx/zipball/1ef9e59934584197e7b9ce23e94ef0ad9a651694",
-                "reference": "1ef9e59934584197e7b9ce23e94ef0ad9a651694",
+                "url": "https://api.github.com/repos/jooservices/crawlerx/zipball/b2b8e42a408db55e1f08c93d41e5454d7ecebd4e",
+                "reference": "b2b8e42a408db55e1f08c93d41e5454d7ecebd4e",
                 "shasum": ""
             },
             "require": {
@@ -1235,9 +1235,10 @@
             "description": "URL-driven crawl and parse library for JAV catalog sites.",
             "support": {
                 "issues": "https://github.com/jooservices/crawlerx/issues",
-                "source": "https://github.com/jooservices/crawlerx/tree/v1.10.1"
+                "source": "https://github.com/jooservices/crawlerx/tree/v1.11.0"
             },
-            "time": "2026-12-10T16:27:40+00:00"
+            "time": "2026-12-24T06:11:24+00:00",
+            "published-time": "2026-12-24T06:15:41+00:00"
         },
         {
             "name": "jooservices/dto",
@@ -12911,5 +12912,5 @@
         "ext-redis": "^6.3"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }

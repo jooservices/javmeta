@@ -29,17 +29,25 @@ final class CrawlerxFetchMethodPlan
         }
 
         $decision = $this->preference->beforeFetch($sourceSlug, $host);
-        if (! $decision->prefersFlaresolverr) {
-            return new CrawlOptionsDto(fetch: $fetchOptions);
+        $chain = SiteProfileDto::fromManifest($manifest)->fetchChain;
+        $methods = $chain;
+        $planned = false;
+
+        if ($decision->skipCheapMethods && ! $decision->probeCheapMethods && $this->hasCheapAndFlaresolverr($methods)) {
+            $methods = $this->cheapMethodsLast($methods);
+            $planned = true;
+        }
+        if ($decision->prefersFlaresolverr && $this->hasBrowserMethods($methods)) {
+            $methods = $this->orderedChain($methods, $decision->probePlaywright);
+            $planned = true;
         }
 
-        $chain = SiteProfileDto::fromManifest($manifest)->fetchChain;
-        if (! $this->hasBrowserMethods($chain)) {
+        if (! $planned) {
             return new CrawlOptionsDto(fetch: $fetchOptions);
         }
 
         return new CrawlOptionsDto(fetch: new FetchOptionsDto(
-            chain: new FetchChainDto($this->orderedChain($chain, $decision->probePlaywright)),
+            chain: new FetchChainDto($methods),
             deadlineSeconds: max(1, $deadlineSeconds),
         ));
     }
@@ -115,6 +123,30 @@ final class CrawlerxFetchMethodPlan
         }
 
         return $methods;
+    }
+
+    /** @param list<FetchMethod> $chain */
+    private function hasCheapAndFlaresolverr(array $chain): bool
+    {
+        return in_array(FetchMethod::Flaresolverr, $chain, true)
+            && array_filter($chain, $this->isCheap(...)) !== [];
+    }
+
+    /** Keeps the cheap methods as a last resort: they are skipped whenever a later method succeeds.
+     * @param list<FetchMethod> $chain
+     * @return list<FetchMethod>
+     */
+    private function cheapMethodsLast(array $chain): array
+    {
+        $cheap = array_values(array_filter($chain, $this->isCheap(...)));
+        $others = array_values(array_filter($chain, fn(FetchMethod $method): bool => ! $this->isCheap($method)));
+
+        return [...$others, ...$cheap];
+    }
+
+    private function isCheap(FetchMethod $method): bool
+    {
+        return in_array($method, [FetchMethod::Http, FetchMethod::CurlImpersonate], true);
     }
 
     /** @param list<FetchMethod> $chain */

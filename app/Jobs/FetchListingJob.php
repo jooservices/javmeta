@@ -11,8 +11,9 @@ use App\Jobs\Middleware\TraceCrawlJob;
 use App\Models\CrawlEvent;
 use App\Models\CrawlQueue;
 use App\Models\Source;
-use App\Services\Crawl\CrawlQueueService;
 use App\Services\Crawl\FetchAttemptRecorder;
+use App\Services\Crawl\ListedMovieStore;
+use App\Services\Crawl\ListingPageRecorder;
 use App\Services\Crawl\SourceActivityRecorder;
 use App\Services\Crawl\SourceThrottle;
 use App\Services\Crawler\CrawlerxClient;
@@ -22,6 +23,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Bus\Queueable;
 use Illuminate\Queue\SerializesModels;
+use JOOservices\CrawlerX\Dto\CrawlListResultDto;
 
 final class FetchListingJob implements ShouldQueue
 {
@@ -47,7 +49,7 @@ final class FetchListingJob implements ShouldQueue
         return [TraceCrawlJob::class];
     }
 
-    public function handle(CrawlerxClient $client, CrawlQueueService $queue, SourceActivityRecorder $activity, SourceThrottle $throttle): void
+    public function handle(CrawlerxClient $client, SourceActivityRecorder $activity, SourceThrottle $throttle): void
     {
         $row = $this->queueRow($this->crawlQueueId, CrawlQueue::KIND_LISTING);
         if (! $row instanceof CrawlQueue || $row->kind !== CrawlQueue::KIND_LISTING) {
@@ -71,22 +73,15 @@ final class FetchListingJob implements ShouldQueue
         }
 
         $list = $result->list;
+        $terminalItems = config("javmeta_sources.sources.{$row->source_slug}.listing_items_terminal") === true;
+        $storedMovies = $terminalItems ? $this->storeMovies($row, $list) : null;
 
         if (in_array($list->entityType, ['movie', 'gallery'], true)) {
-            $enqueued = 0;
-            foreach ($list->items as $item) {
-                $queue->enqueue($item->url, $row->source_slug, CrawlQueue::kindForNextCrawlType($item->nextCrawlType, $list->entityType));
-                $enqueued++;
-            }
-
-            if ($list->pagination->nextUrl !== null) {
-                $queue->enqueue($list->pagination->nextUrl, $row->source_slug, CrawlQueue::KIND_LISTING);
-            }
-
-            $this->recordEvent($row->source_slug, $list->entityType === 'gallery' ? 'gallery_listing_parsed' : 'listing_parsed', $row->url, [
-                'items' => count($list->items),
-                'enqueued' => $enqueued,
-            ]);
+            $terminalNewItems = config("javmeta_sources.sources.{$row->source_slug}.listing_items_terminal") === true
+                ? ($storedMovies['new'] ?? 0)
+                : null;
+            $detail = app(ListingPageRecorder::class)->record($row, $list, $terminalNewItems);
+            $this->recordEvent($row->source_slug, $list->entityType === 'gallery' ? 'gallery_listing_parsed' : 'listing_parsed', $row->url, $detail);
         } else {
             $this->recordEvent($row->source_slug, CrawlEvent::KIND_PARSE_DRIFT, $row->url, [
                 'entity_type' => $list->entityType,
@@ -97,5 +92,22 @@ final class FetchListingJob implements ShouldQueue
         $activity->recordSuccess($source);
         $throttle->onSuccess($source, $latencySampleId);
         $this->markDone($row);
+        if (! $terminalItems) {
+            $this->storeMovies($row, $list);
+        }
+    }
+
+    /** @return array{new: int, known: int, skipped: int, failed: int}|null */
+    private function storeMovies(CrawlQueue $row, CrawlListResultDto $list): ?array
+    {
+        $movies = app(ListedMovieStore::class);
+        if ($list->entityType === 'movie' && $movies->supports($row->source_slug)) {
+            $stored = $movies->store($row->source_slug, $list);
+            $this->recordEvent($row->source_slug, 'listed_movies_stored', $row->url, $stored);
+
+            return $stored;
+        }
+
+        return null;
     }
 }

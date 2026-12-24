@@ -9,6 +9,7 @@ use App\Models\CrawlQueue;
 use App\Models\MovieCode;
 use App\Observability\ObservabilityEmitter;
 use Illuminate\Console\Command;
+use Illuminate\Database\Query\Builder;
 
 /**
  * Puts the detail crawl of an incomplete movie back in the queue once its last crawl is older than the configured
@@ -34,6 +35,12 @@ final class RecrawlIncompleteCommand extends Command
             ->whereNull('movies.recrawl_status')
             ->where('movie_codes.crawled_at', '<', now()->subDays($days))
             ->whereNotNull('movie_codes.source_url')
+            // A movie stored from a card in a list may have no detail page in the queue; it must not use up the batch.
+            ->whereExists(static fn(Builder $rows): Builder => $rows->selectRaw('1')->from('crawl_queue')
+                ->whereColumn('crawl_queue.source_slug', 'movie_codes.source_slug')
+                ->whereColumn('crawl_queue.url', 'movie_codes.source_url')
+                ->where('crawl_queue.kind', CrawlQueue::KIND_DETAIL)
+                ->where('crawl_queue.status', CrawlQueue::STATUS_DONE))
             ->orderBy('movie_codes.crawled_at')
             ->limit($limit * 3)
             ->get()

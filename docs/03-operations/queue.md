@@ -79,9 +79,10 @@ API span telemetry uses deterministic sampling based on the trace ID (10% by def
 
 `queue.observability_sample_percent` adjusts sampling from 0 to 100. `queue.observability_depth_limit` bounds ready observability jobs.
 
-`queue.depth_limit` is the maximum ready Laravel-job backlog per crawl queue. Before claiming rows, `crawler:feed-pool` compares each queue's ready depth to that limit. A full queue emits the `pool_gated` ops event and leaves its crawl rows pending. When the queue drains, later feed-pool runs claim up to `depth_limit - ready_depth`, bounded by `--limit`.
+`queue.depth_limit` is the maximum ready Laravel-job backlog per crawl queue. Before claiming rows, `crawler:feed-pool` compares each queue's ready depth to that limit. A full queue emits the `pool_gated` ops event and leaves its crawl rows pending. When the queue drains, later feed-pool runs claim up to `depth_limit - ready_depth`, bounded by the budget of the run (see
+[Fairness between queues and the budget of a run](#fairness-between-queues-and-the-budget-of-a-run)).
 
-The depth check covers ready jobs. Reserved and delayed Redis jobs do not count toward this buffer. A Redis depth-query failure stops the feed-pool command before it claims rows.
+The depth check covers ready jobs. Reserved and delayed Redis jobs do not count toward this buffer. The depths of all queues of a lane are read before the first claim of that lane; a Redis depth-query failure stops the command there.
 
 Claiming a crawl row does not increment `attempts`. A worker increments it once when it starts the current claim, and the claim token prevents an older buffered job from starting after that claim has been reclaimed. Stale claims that never started return to their lane with the same attempt count; stale started claims use the same normal-attempt backoff and retry-lane state machine as other transient failures. Existing claimed rows are marked started by the schema migration because the previous schema cannot distinguish buffered jobs from jobs already running.
 
@@ -91,11 +92,110 @@ Each stale claim reclaimed before worker start creates a `queue_reclaimed_withou
 
 `crawler:seed` runs every minute. It requeues each configured page-one movie, performer, or gallery listing after `crawl.fresh_interval_minutes` (default `60`), even when later pages in that listing chain are still pending. The existing queue row is reset in place, and the source's current request gap still delays the next attempt. Listing results continue to enqueue detail pages through the existing queue path; already known detail rows are not reset by this refresh.
 
-When every page in a listing chain is finished, the loop still restarts page one after `crawl.loop_pause_seconds` (default `300`). This end-of-chain pause remains independent of the page-one freshness interval.
+## Listing passes
+
+A pass reads a listing from page one through the `next` links. When no page of the chain is open any more, `crawler:seed` removes
+the finished page rows and starts the next pass. A pass that found a new item is followed by the next one after
+`crawl.loop_pause_seconds` (default `300`). A pass that found nothing, or whose page one failed, is repeated only when page one is
+due again after `crawl.fresh_interval_minutes`; with several page ones, the first one that is due starts the pass for all of them. An item is new when its movie, performer or gallery URL was not in `crawl_queue`
+for that source.
+
+| Pass | When | Where it ends |
+| --- | --- | --- |
+| shallow | The last deep pass is younger than `crawl.deep_pass_interval_days` (default 14, counted from its last page) | After `crawl.known_pages_limit` pages in a row (default 3) without a new item, or at the last page |
+| deep | Otherwise, and always for a source without stored state | At the last page, or when the site proves to repeat itself |
+
+A deep pass does not stop because its items are known: they may be the part an interrupted pass had already read. It stops only
+after at least `crawl.repeated_pages_limit` pages in a row (default 50) without a new item **and** one of these:
+
+- the page has shown exactly the same items and nested listings (or none), or only nested listings this pass had already queued,
+  that many times in a row; or
+- those pages showed more items than the source has in the queue, plus an allowance of that many pages. A listing that makes
+  progress shows each known item once, so more than that is repetition.
+
+A site that invents new item URLs without end is not detected by this rule.
+
+The hourly refresh of page one is always shallow and leaves an open chain alone. When such a pass finds new items and the next page
+was already read in this loop, that page is read again, because the new items have pushed older ones onto it.
+
+A deep pass that meets a finished page reads it again when a shallow pass read it last, and ends there when a deep pass did.
+
+### Failed listing pages
+
+A failed page hides every page behind it. `crawler:seed` therefore puts a failed page behind page one back in the normal lane
+`crawl.failed_page_retry_hours` (default 6) after its last failure, whatever its error code except `ssrf_blocked`, which keeps its
+operator path. The wait doubles after every retry (6, 12, 24, 48, 96 hours). After `crawl.failed_page_retries` (default 5, 0
+turns this off) the page stays failed until a deep pass reaches it, which gives it a new set of retries. When a retry succeeds, the
+pass goes on from there. Meanwhile the pages in front of it are still read by shallow passes. The ops event
+`crawl_listing_page_retry` reports each retry.
+
+### Where the state is kept
+
+The kind of pass, its counters and the page retries live in the shared cache under `crawl:listing-*`; there is no column for them.
+A missing entry always reads as a deep pass that has just begun, so clearing the cache costs one deep pass per source and
+new page retries, and never skips pages. Keep the cache on deploys (`optimize:clear --except=cache`). The `listing_parsed`,
+`gallery_listing_parsed` and `performer_listing_parsed` events carry `new_items`, `pass` (`deep` or `shallow`) and, when a pass
+ended before the last page, `ended` (`known_pages` or `repeating_pages`). Listing page counts in the coverage report describe the
+current pass only.
+
+## Movies stored from a listing page
+
+A source that sets `store_listed_movies` in `config/javmeta_sources.php` stores the movies of a listing page as soon as
+the page is finished, because its listing shows every field but the cover and the gallery. AV-Wiki has 195,139 posts at 20 per page and
+one request every 4 seconds, so reading each detail page alone takes about 9 days.
+
+- No extra request: the page is one request for the gap and the success count, and `FetchListingJob` stores the movies after it has
+  marked the page done and queued the next link, so a killed worker never requests the page again.
+- The detail pages stay queued and are never skipped: the later detail page fills the cover, the gallery and the metadata.
+- A movie the source already stored (from a detail page or an earlier listing) keeps every value and gets no new row; a card never
+  writes a null over a value, and the archived page is not replaced by the card.
+- One movie that cannot be stored is reported and counted as `failed`; the others, the page and its next link are not lost.
+- The `listed_movies_stored` event carries `new`, `known`, `skipped` (no product code or title) and `failed`.
+- A listing and a detail job may store the same new movie or performer at the same time: the movie row is created with
+  `createOrFirst` and locked before its first referencing row, and the performer is read after its row is held.
+  `tests/Integration/ListedMovieConcurrencyTest.php` runs four processes against each other and requires no failure and no deadlock.
+
+JAV Database also sets `listing_items_terminal`: CrawlerX has no detail type for its movie URLs. The listing job stores each card
+and creates no movie detail queue row, so the feeder cannot claim one. For this source only, the listing pass uses the store result's
+`new` count to decide whether a page found new items. `persistCard` reports a movie as known only after this source has recorded it;
+a movie already present from another source is therefore new to JAV Database on its first listing sighting. Other sources continue to
+use newly created queue rows for pass counts. Its newest-first listing can stop a shallow pass after three pages with no new source
+observations, while the first deep pass continues through the full listing.
+
+The JAV Database listing has about 489,000 movies at 18 per page (about 27,174 pages). At a 7.4 second source gap, one uninterrupted
+deep pass needs about 55.7 hours of request pacing (2.3 days), excluding retries and database overhead. At roughly 4,000 pages per day,
+the shallow pass can discover newest-first additions continuously; a full catalog sweep is about 6.8 days at that throughput. The
+existing integration measurement stores 20 new cards in 3.9 seconds, versus a 180 second worker timeout; JAV Database's 18-card page
+is within that observed cost. Memory use is bounded to one page of 18 cards. Failed listing pages use the existing bounded exponential
+retry rules and are also reachable again on a later deep pass.
+
+Measured on PostgreSQL (integration stack): a page of 20 new movies stores in about 3.9 s, a page of known movies in 0.17 s.
+
+## Bulk discovery from performer pages
+
+JAV Database and JAVLibrary are too large to read one movie page at a time, and JAVLibrary's new releases listing ends at page 25. A source that sets `performer_movies` in
+`config/javmeta_sources.php` finds its movies from the performer pages it already fetches:
+
+| Source | Seeds | What a performer page gives |
+|---|---|---|
+| `javdatabase` | `/idols/` (2,248 pages in the captured fixture, 18 performers each) | 18 movie cards per page, stored directly; `?ipage=N` (the `further_page_parameter`) is queued as another performer page. The separate newest-first `/movies/` listing is configured below. No movie detail row is queued: CrawlerX cannot read a movie page of this site. |
+| `javlibrary` | `star_list.php` and its 26 letters, plus the new releases | The movie listing of the performer (`listing_url`, option "everything (by date)") is queued as a normal listing: 20 movies per page, each queued as a detail page. |
+
+A **card** is stored once per source and only with its own product code, title and URL. It records only the fields it shows, its image goes to
+`cover_thumb_url`, and it is never counted as a request, so a page of 18 cards lowers the gap of the source once. When the source already
+described the movie, a card only adds the performer. The movie stays at the completeness tier of its fields, and detail pages of other
+sources complete it through the normal merge by product code.
+
+Performers crawled before this existed are not fetched again. Run `php artisan crawler:discover-performer-movies [--source=slug]` once after
+the upgrade: it reads the stored profiles, makes no request, and can be repeated safely.
+
+Limits: movies without a credited performer are not reached this way, and a performer page is read once, so later movies of a known
+performer come from the new releases (JAVLibrary) or not at all (JAV Database). Request rates are unchanged; every rate stays a database
+setting (`crawl.source_gap_overrides`). The 27 letter seeds are read again every `crawl.fresh_interval_minutes`, at most 648 requests a day.
 
 ## Incomplete movie recrawls
 
-`crawler:recrawl-incomplete` uses the database `crawl.recrawl_days` (7 days by default) and only selects movies below `crawl.recrawl_min_tier`. `crawl.recrawl_max` defaults to 3 consecutive successful recrawls without a newly populated movie field. New movie data resets the count; at the limit, the movie is marked `complete_as_possible` and later recrawl runs skip it.
+`crawler:recrawl-incomplete` uses the database `crawl.recrawl_days` (7 days by default) and only selects movies below `crawl.recrawl_min_tier` that have a finished detail page in the queue. `crawl.recrawl_max` defaults to 3 consecutive successful recrawls without a newly populated movie field. New movie data resets the count; at the limit, the movie is marked `complete_as_possible` and later recrawl runs skip it.
 
 Use `php artisan crawler:recrawl-stopped` to list stopped movies by code and no-progress rounds. `php artisan crawler:recrawl-stopped --reset` clears the stopped status and counter for all stopped movies so they can be considered by a later recrawl run.
 
@@ -109,6 +209,26 @@ The dashboard route is `/horizon`. `HorizonServiceProvider` uses the owner token
 
 See the [Laravel Horizon documentation](https://laravel.com/docs/13.x/horizon) for the dashboard and worker commands.
 
+
+## Fairness between queues and the budget of a run
+
+`queue.feed_pool_limit` is a number of rows per minute for the direct lane and, separately, for the browser lane;
+`retry.feed_pool_limit` is the same for the retry lane. A feeder run turns it into rows in two steps.
+
+**How many rows a run may dispatch.** A scheduled run pays for the time since the previous run
+(`App\Services\Crawl\FeedRunBudget`). With 450 rows per minute, a run 10 seconds after the previous one has 75 rows and a
+run 25 seconds after it has 187. A run that is slow, skipped by `withoutOverlapping` or refused by a lock therefore delays its rows
+instead of losing them, and the runs together never pass the limit. At most 60 seconds are paid at once, so the first run after a
+long stop dispatches one minute of work and the rest of the gap is dropped. The time paid so far is in the shared cache
+(`javmeta:crawl:feed-pool:paid-until`); without it a run gets one interval. Time that a run paid for but could not use, because the
+sources or the queues had no room, is not carried over. A manual run (`crawler:feed-pool` without `--scheduled`) always gets
+one interval, or `--limit` when that is lower, and does not change the account of the scheduled runs.
+
+**Which queue gets them.** The queues of a lane take turns, one row per turn (`App\Services\Crawl\FeedPoolTurns`). A queue that has nothing to
+claim or that reaches its depth limit drops out and the others share what is left, so a detail backlog can no longer
+keep galleries or performers waiting. Each run starts with the next queue. That matters when a run has fewer rows than queues,
+as in the retry lane, and when a source may send only one request per run. All queues of a lane share the request budget and the gap of a source.
+The stop reason `global_cap` means that the rows of the run were used up before the queue ran dry.
 
 ## Fairness between sources
 
@@ -131,7 +251,8 @@ feed pool hands out work: a source may have at most `floor(queue.pacing_horizon_
 horizon 60 seconds), and its jobs are delayed so that they start one gap apart. Rows that are still claimed from an
 earlier run count against the budget. The gap adapts to the answers of the site: rate limits, blocks and challenges
 double it up to `queue.gap_blocked_max_seconds` (default 600), or the override `max` for an overridden source; timeouts and network errors raise it by half up to the
-source maximum; parse and not-found errors do not change it; every success lowers it by 10 percent of the distance to
+source maximum; parse and not-found errors, including a page that was fetched fine but failed our own normalization
+(`normalization_failed`, `parse_failed`, `normalizer_missing`), do not change it (the detail and performer jobs pass that code to the throttle; parse-drift events and failure alerts are unchanged); every success lowers it by 10 percent of the distance to
 its minimum. The current adaptive gap is in `crawler:sources`, the status API and the metric `javmeta_source_gap_seconds`.
 
 `crawl.source_gap_overrides` is a database setting on Cài đặt → Vòng lặp crawl.
@@ -145,6 +266,9 @@ adaptive gap for its source budget and job delays. Workers reserve request start
 slots in shared Redis so sub-second overrides are kept when same-source jobs
 become ready together. Inspect the source definition, override, effective bounds and current adaptive value with
 `php artisan crawler:source-gap [slug] [--json]`.
+
+The per-source limit checks of a claim count the claimed rows through the partial index
+`crawl_queue_claimed_source_lane_idx` on `(source_slug, claimed_lane)` for claimed rows.
 
 The PostgreSQL claim path also has the partial index
 `crawl_queue_pending_kind_id_idx` on `(kind, id)` for pending rows. Its migration
@@ -274,7 +398,7 @@ the row permanently `failed` after `retry.max_rounds` (default 3). The final
 | --- | --- |
 | `blocked`, `challenge` | Retryable; normal backoff first, then retry rounds. |
 | `rate_limited`, `timeout`, `network`, `worker_failed`, `worker_lost` | Retry only when the fetch result is marked retryable. |
-| `soft404`, `not_found`, `gone`, `parse_failed`, `normalization_failed`, `normalizer_missing`, `unsupported_url`, `ambiguous_url`, `adapter_not_found`, `auth_required`, `ssrf_blocked`, `unknown`, `unknown_source`, `legacy_unclassified` | Terminal; do not retry automatically or by the generic requeue path. `ssrf_blocked` has a separate historical operator path below. |
+| `soft404`, `not_found`, `gone`, `parse_failed`, `normalization_failed`, `normalizer_missing`, `unsupported_url`, `ambiguous_url`, `adapter_not_found`, `auth_required`, `ssrf_blocked`, `unknown`, `unknown_source`, `legacy_unclassified` | Terminal; do not retry automatically or by the generic requeue path, except [listing pages](#failed-listing-pages). `ssrf_blocked` has a separate historical operator path below. |
 
 `retry.feed_pool_limit` (default 5 jobs per minute) and
 `retry.pacing_horizon_seconds` (60 seconds) are independent from direct/browser
@@ -350,6 +474,17 @@ a successful Playwright probe restores that order immediately, and an expired
 preference gets another probe on the next request. The probe reuses the current
 crawl job. It does not enqueue another request, and the existing source gap and
 `SourceThrottle` continue to pace each source.
+
+Cheap methods (`http`, `curl_impersonate`) are learned the same way in their own
+window, with the same size, threshold, preference TTL and probe interval. When
+the cheap methods fail at least the threshold of the last window and FlareSolverr
+has succeeded in its window, the cheap methods move to the end of the chain (they
+stay as a last resort, so a FlareSolverr outage still falls back to them) and the
+chain goes straight to FlareSolverr. Every 10th request uses the manifest order
+again as a probe; any successful cheap attempt clears the preference at once.
+A source where a cheap method mostly works, or where FlareSolverr does not rescue
+the failures, keeps the manifest order, so the shared FlareSolverr service only
+receives sources that need it.
 
 `timeouts.playwright_seconds` (25 seconds by default) limits the Playwright
 handler's browser-service request independently of the overall fetch deadline.

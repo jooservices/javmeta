@@ -21,6 +21,8 @@ use Illuminate\Support\Collection as SupportCollection;
 /** Persistence operations for crawl queue services. */
 final class CrawlQueueRepository extends BusinessQueryRepository
 {
+    private const DELETE_CHUNK = 5000;
+
     public function __construct(CrawlQueue $model)
     {
         parent::__construct($model);
@@ -393,8 +395,13 @@ final class CrawlQueueRepository extends BusinessQueryRepository
             return false;
         }
 
+        // A long listing leaves hundreds of thousands of pages, so they are removed in short transactions before the seeds are reset.
+        (clone $rows)->select('id')->whereNotIn('url', $seedUrls)->where('status', CrawlQueue::STATUS_DONE)
+            ->chunkById(self::DELETE_CHUNK, function (Collection $pages): void {
+                $this->newQuery()->whereKey($pages->modelKeys())->where('status', CrawlQueue::STATUS_DONE)->delete();
+            });
+
         DB::transaction(function () use ($rows, $sourceSlug, $seedUrls, $pauseSeconds, $seedDefaults): void {
-            (clone $rows)->whereNotIn('url', $seedUrls)->where('status', CrawlQueue::STATUS_DONE)->delete();
             (clone $rows)->whereIn('url', $seedUrls)
                 ->whereNotIn('status', [CrawlQueue::STATUS_PENDING, CrawlQueue::STATUS_CLAIMED, CrawlQueue::STATUS_RETRY_PENDING])
                 ->update([
@@ -417,10 +424,13 @@ final class CrawlQueueRepository extends BusinessQueryRepository
         return true;
     }
 
-    /** @param list<string> $seedUrls */
-    public function refreshListingSeeds(string $sourceSlug, string $kind, array $seedUrls, int $intervalMinutes, callable $nextAttemptAt): int
+    /**
+     * @param list<string> $seedUrls
+     * @return list<string> the URLs that are due again
+     */
+    public function refreshListingSeeds(string $sourceSlug, string $kind, array $seedUrls, int $intervalMinutes, callable $nextAttemptAt): array
     {
-        return DB::transaction(function () use ($sourceSlug, $kind, $seedUrls, $intervalMinutes, $nextAttemptAt): int {
+        return DB::transaction(function () use ($sourceSlug, $kind, $seedUrls, $intervalMinutes, $nextAttemptAt): array {
             /** @var Collection<int, CrawlQueue> $rows */
             $rows = $this->newQuery()
                 ->where('source_slug', $sourceSlug)
@@ -430,19 +440,13 @@ final class CrawlQueueRepository extends BusinessQueryRepository
                 ->lockForUpdate()
                 ->get();
             if ($rows->isEmpty()) {
-                return 0;
+                return [];
             }
             $nextAttemptAt = $nextAttemptAt();
-            $refreshed = 0;
+            $refreshed = [];
 
             foreach ($rows as $row) {
-                $nextAttempt = $row->getAttribute('next_attempt_at');
-                $lastFailed = $row->getAttribute('last_failed_at');
-                $dueAt = $nextAttempt === null ? null : Carbon::parse($nextAttempt);
-                if ($dueAt === null && $lastFailed !== null) {
-                    $dueAt = Carbon::parse($lastFailed)->addMinutes($intervalMinutes);
-                }
-                if ($dueAt !== null && $dueAt->gt(now())) {
+                if (! $this->listingSeedIsDue($row, $intervalMinutes)) {
                     continue;
                 }
 
@@ -456,11 +460,78 @@ final class CrawlQueueRepository extends BusinessQueryRepository
                     'error_code' => null,
                     'last_failed_at' => null,
                 ])->save();
-                $refreshed++;
+                $refreshed[] = (string) $row->url;
             }
 
             return $refreshed;
         });
+    }
+
+    /** A read page is due at its stored time, a failed one an interval after its failure, and a row with neither at once. */
+    public function listingSeedIsDue(CrawlQueue $row, int $intervalMinutes): bool
+    {
+        if ($row->next_attempt_at !== null) {
+            return Carbon::parse($row->next_attempt_at)->lte(now());
+        }
+
+        return $row->last_failed_at === null || Carbon::parse($row->last_failed_at)->addMinutes($intervalMinutes)->lte(now());
+    }
+
+    /**
+     * @param list<string> $urls
+     * @return Collection<int, CrawlQueue>
+     */
+    public function listingRows(string $sourceSlug, string $kind, array $urls): Collection
+    {
+        /** @var Collection<int, CrawlQueue> $rows */
+        $rows = $this->newQuery()->where('source_slug', $sourceSlug)->where('kind', $kind)->whereIn('url', $urls)->get();
+
+        return $rows;
+    }
+
+    /**
+     * Failed pages behind page one. SSRF-blocked rows have their own operator path and stay out.
+     *
+     * @param list<string> $seedUrls
+     * @return Collection<int, CrawlQueue>
+     */
+    public function failedListingPages(string $sourceSlug, string $kind, array $seedUrls, DateTimeInterface $failedBefore): Collection
+    {
+        /** @var Collection<int, CrawlQueue> $rows */
+        $rows = $this->newQuery()
+            ->where('source_slug', $sourceSlug)
+            ->where('kind', $kind)
+            ->where('status', CrawlQueue::STATUS_FAILED)
+            ->whereNotIn('url', $seedUrls)
+            ->where('error_code', '!=', CrawlErrorCode::SsrfBlocked->value)
+            ->where('last_failed_at', '<=', $failedBefore)
+            ->orderBy('id')
+            ->get(['id', 'last_failed_at', 'status']);
+
+        return $rows;
+    }
+
+    /** Puts a finished or failed listing page back in the normal lane, unless its status changed meanwhile. */
+    public function reopenListingPage(CrawlQueue $row, DateTimeInterface $nextAttemptAt): bool
+    {
+        return $this->newQuery()->whereKey($row->getKey())->where('status', $row->status)->update([
+            'status' => CrawlQueue::STATUS_PENDING,
+            'attempts' => 0,
+            'retry_round' => 0,
+            'next_attempt_at' => $nextAttemptAt,
+            'claimed_at' => null,
+            'started_at' => null,
+            'locked_by' => null,
+            'last_error' => null,
+            'error_code' => null,
+            'last_failed_at' => null,
+        ]) === 1;
+    }
+
+    /** @param list<string> $kinds */
+    public function countItems(string $sourceSlug, array $kinds): int
+    {
+        return $this->newQuery()->where('source_slug', $sourceSlug)->whereIn('kind', $kinds)->count();
     }
 
     public function claimedForStart(int $id, string $expectedKind, ?string $claimToken): ?CrawlQueue

@@ -614,6 +614,36 @@ Sau khi đọc hết danh sách, chờ rồi bắt đầu lại từ trang 1.
 
 Số nguyên; từ 0 đến 2592000. Mã mục: `crawl.loop_pause_seconds`.
 
+### Dừng sau số trang không có gì mới
+
+Vòng đọc danh sách dừng sau số trang liên tiếp không có mục mới này. Vòng đọc sâu không dùng giới hạn này.
+
+Số nguyên; từ 1 đến 1000. Mã mục: `crawl.known_pages_limit`.
+
+### Đọc sâu toàn bộ danh sách mỗi (ngày)
+
+Vòng đọc sâu đọc hết mọi trang để tìm mục bị sót; tính từ trang cuối của vòng đọc sâu trước.
+
+Số nguyên; từ 1 đến 365. Mã mục: `crawl.deep_pass_interval_days`.
+
+### Số trang lặp tối thiểu để kết thúc đọc sâu
+
+Vòng đọc sâu chỉ dừng sớm khi trang web lặp lại nội dung đã biết, và không bao giờ trước số trang liên tiếp không có mục mới này.
+
+Số nguyên; từ 5 đến 10000. Mã mục: `crawl.repeated_pages_limit`.
+
+### Thử lại trang danh sách lỗi sau (giờ)
+
+Trang danh sách lỗi (sau trang đầu) được đọc lại sau khoảng này; mỗi lần thử lại, khoảng chờ tăng gấp đôi.
+
+Số nguyên; từ 1 đến 720. Mã mục: `crawl.failed_page_retry_hours`.
+
+### Số lần thử lại trang danh sách lỗi
+
+Sau số lần này, trang lỗi chỉ được thử lại khi một vòng đọc sâu đi tới nó. 0 là tắt.
+
+Số nguyên; từ 0 đến 10. Mã mục: `crawl.failed_page_retries`.
+
 ### Crawl lại phim thiếu thông tin sau (ngày)
 
 Phim dưới tầng đầy đủ tối thiểu được crawl lại khi lần crawl cuối cũ hơn mức này.

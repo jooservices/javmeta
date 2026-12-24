@@ -4,7 +4,75 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
-## [Unreleased]
+## [1.7.0] - 2026-12-24
+
+### Added
+
+- JAV Database stores its movie listing `/movies/` (27,174 pages of 18 movies, about 489,000 movies): each movie is stored from its card with code, title, date and thumbnail. Its pages have no detail page in CrawlerX, so no detail row is queued, and a source that sets `listing_items_terminal` ends a shallow listing pass after the configured number of pages without a movie the source did not have (JOOXCR-765).
+
+### Changed
+
+- Require CrawlerX 1.11.0, which reads the JAV Database movie listing (JOOXCR-761).
+
+### Database migrations
+
+None. Rolling back to v1.6.0 needs no schema change.
+
+## [1.6.0] - 2026-12-24
+
+### Added
+
+- Sources that set `store_listed_movies` (avwiki) store each movie as soon as a listing page shows it, so 20 movies cost one request instead of twenty-one. The detail page stays queued and adds the cover and the gallery. A listing job and a detail job that meet at the same new movie both succeed (JOOXCR-763).
+- Full catalogue listings are seeded for Caribbeancom (`/eng/listpages/all1.htm`, 214 pages) and JAVMenu (`/uncensored`, 3,009 pages) (JOOXCR-762).
+
+### Database migrations
+
+None. Rolling back to v1.5.0 needs no schema change.
+
+## [1.5.0] - 2026-12-24
+
+### Added
+
+- Performer pages of JAV Database store the movie cards they show, and the movie list of every JAVLibrary performer is queued. `crawler:discover-performer-movies` does the same once for the performers that are already stored, without a request to a site (JOOXCR-345).
+- The coverage of each source is measured: the catalogue size the source states itself (unknown when it states none), what is discovered, stored and complete, and a sampled overlap. The counts run once a day; `crawler:catalog-coverage` and the data growth dashboard show the stored result (JOOXCR-343).
+
+### Changed
+
+- The feeder gives the queues of a lane one row per turn, so one kind of page can no longer use the whole budget, and a run pays for the time since the previous run, up to one minute (JOOXCR-756).
+- A listing pass ends after three pages in a row without a new item. Every page is still read every 14 days, and a deep pass over a site that repeats itself ends (JOOXCR-760).
+
+### Fixed
+
+- A listing page that failed is tried again with a growing pause, so the pages behind it are read (JOOXCR-760).
+- CrawlerX 1.10.2: the listings of madonna and its sister sites, Indies, DEEP'S and Smartflash no longer stop early, and AiSex performer statistics are read again (JOOXCR-758, JOOXCR-747).
+- Fetch methods that keep failing for a source are tried last, and a page our own parser cannot read no longer slows the source down (JOOXCR-759).
+
+### Database migrations
+
+None. Rolling back to v1.4.2 needs no schema change.
+
+## [1.4.2] - 2026-12-23
+
+### Fixed
+
+- Crawl workers that save movies with the same or look-alike performers at the same time no longer deadlock in PostgreSQL. Performers are marked for review after the movie transaction has committed, one row per statement and only when they are not marked yet; the known cast is locked in id order; and a save the database still cancels is run again up to three times before the job fails (JOOXCR-757).
+- Claiming a crawl row no longer reads the whole `crawl_queue` table to count the claimed rows: they have their own partial index (JOOXCR-757).
+
+### Database migrations
+
+- `2026_12_23_000001_add_crawl_queue_claimed_index` adds `crawl_queue_claimed_source_lane_idx` with `CREATE INDEX CONCURRENTLY`; it changes no data and does not block the crawl. Rollback: `DROP INDEX CONCURRENTLY IF EXISTS crawl_queue_claimed_source_lane_idx`, or leave the index in place, because v1.4.1 works with it.
+
+## [1.4.1] - 2026-12-23
+
+### Added
+
+- 38 of the 40 CrawlerX 1.10.1 adapters that had no source entry are registered in `config/javmeta_sources.php` and start switched off; each is switched on with `crawler:source-toggle`. `mgstage` answers HTTP 403 to the production nodes and stays off. `commons` and `wikidata` are not registered, because the listing job cannot enqueue what their listings return (JOOXCR-755).
+
+### Database migrations
+
+None. Rolling back to v1.4.0 needs no schema change.
+
+## [1.4.0] - 2026-12-12
 
 ### Changed
 

@@ -315,6 +315,9 @@ final class PublishMetricsCommandTest extends TestCase
         self::assertSame(1, $value('crawl_coverage_detail_done', 'alpha'));
         self::assertSame(5 * 3600, $value('crawl_coverage_last_new_item_age_seconds', 'alpha'));
         self::assertSame(0, $value('crawl_coverage_exhausted', 'alpha'));
+        self::assertSame(1, $value('crawl_coverage_rows_open', 'alpha'));
+        self::assertSame(-1, $value('crawl_coverage_days_to_complete', 'alpha'), 'Open work and no page read in the last day is unknown, -1.');
+        self::assertSame(0.0, $value('crawl_coverage_days_to_complete', 'quiet'));
         self::assertSame(-1, $value('crawl_coverage_last_new_item_age_seconds', 'quiet'), 'No new item in the statistics is -1.');
         self::assertSame(0, $value('crawl_coverage_listing_discovered', 'quiet'));
         self::assertSame(0, $value('crawl_coverage_exhausted', 'quiet'));
