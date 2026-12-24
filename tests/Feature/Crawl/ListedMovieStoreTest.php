@@ -140,11 +140,11 @@ final class ListedMovieStoreTest extends CrawlerxContractTestCase
         self::assertSame(1, Movie::query()->count());
     }
 
-    public function test_only_avwiki_stores_listed_movies_and_other_sources_are_left_alone(): void
+    public function test_only_the_sources_with_proved_cards_store_listed_movies_and_other_sources_are_left_alone(): void
     {
         /** @var array<string, array<string, mixed>> $sources */
         $sources = config('javmeta_sources.sources');
-        self::assertSame(['javdatabase', 'avwiki'], array_keys(array_filter($sources, static fn(array $source): bool => ($source['store_listed_movies'] ?? false) === true)));
+        self::assertSame(['javdatabase', 'caribbeancom', 'caribbeancompr', 'avwiki'], array_keys(array_filter($sources, static fn(array $source): bool => ($source['store_listed_movies'] ?? false) === true)));
 
         config()->set('javmeta_sources.sources.avwiki.store_listed_movies', false);
         $this->source('avwiki');
