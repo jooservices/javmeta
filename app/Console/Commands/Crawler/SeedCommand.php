@@ -66,12 +66,16 @@ final class SeedCommand extends Command
         $allSeeds = $this->seedUrls($source->slug);
         $seeds = array_slice($allSeeds, 0, $limit);
 
-        // Listing finished (last page reached)? Start again from page 1.
+        // A failed page hides the pages behind it, so it is retried first. Listing finished? Start again from page 1.
         foreach ([CrawlQueue::KIND_LISTING, CrawlQueue::KIND_PERFORMER_LISTING] as $listingKind) {
             $urls = array_values(array_map(
                 static fn(array $seed): string => $seed[1],
                 array_filter($allSeeds, static fn(array $seed): bool => $seed[0] === $listingKind),
             ));
+            $retried = $queue->retryFailedListingPages($source->slug, $listingKind, $urls);
+            if ($retried > 0) {
+                $observability->emitOps('crawl_listing_page_retry', ['source' => $source->slug, 'kind' => $listingKind, 'pages' => $retried]);
+            }
             if ($queue->restartListingLoopIfFinished($source->slug, $listingKind, $urls)) {
                 $observability->emitOps('crawl_loop_restart', ['source' => $source->slug, 'kind' => $listingKind]);
                 continue;

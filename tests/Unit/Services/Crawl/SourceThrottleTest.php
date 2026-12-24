@@ -81,6 +81,8 @@ final class SourceThrottleTest extends TestCase
         $this->assertEquals(22.5, (float) $throttle->onFailure($source, 'timeout')->gap_seconds_current);
         $this->assertEquals(22.5, (float) $throttle->onFailure($source, 'parse_failed')->gap_seconds_current);
         $this->assertEquals(22.5, (float) $throttle->onFailure($source, 'not_found')->gap_seconds_current);
+        $this->assertEquals(22.5, (float) $throttle->onFailure($source, 'normalization_failed')->gap_seconds_current);
+        $this->assertEquals(22.5, (float) $throttle->onFailure($source, 'normalizer_missing')->gap_seconds_current);
         $this->assertEquals(45.0, (float) $throttle->onFailure($source)->gap_seconds_current);
     }
 

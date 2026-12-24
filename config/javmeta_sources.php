@@ -33,6 +33,15 @@ return [
             // When every listing page of a source has been crawled (the last page has no next page) the
             // listing is started again from page 1 after this many seconds.
             'pause_seconds' => 300,
+            // A pass stops after this many pages in a row without a new item, unless it is a deep pass.
+            'known_pages_limit' => 3,
+            // A deep pass reads every page; the next one starts this many days after the last page of the previous one.
+            'deep_pass_interval_days' => 14,
+            // A deep pass stops only once the site repeats itself, and never before this many pages without a new item.
+            'repeated_pages_limit' => 50,
+            // A failed page behind page one is tried again after this many hours (doubled each time), at most this many times.
+            'failed_page_retry_hours' => 6,
+            'failed_page_retries' => 5,
         ],
         'recrawl' => [
             // A movie whose completeness tier is below `min_tier` is crawled again once its last crawl is older
@@ -84,6 +93,10 @@ return [
             'gap_seconds_min' => 5,
             'gap_seconds_max' => 45,
             'performer_listing_urls' => ['https://www.javdatabase.com/idols/'],
+            // JOOXCR-345: CrawlerX has no movie listing or movie page for this site, but each performer page shows 18 movie
+            // cards with a code and a title; they are stored as they are and `?ipage=N` holds the rest of the list.
+            'performer_movies' => ['further_page_parameter' => 'ipage'],
+            'normalize' => ['title_locale' => 'en'],
         ],
         'javlibrary' => [
             'name' => 'JAVLibrary',
@@ -93,7 +106,13 @@ return [
             'gap_seconds_min' => 5,
             'gap_seconds_max' => 45,
             'movie_listing_urls' => ['https://www.javlibrary.com/en/vl_newrelease.php'],
-            'performer_listing_urls' => ['https://www.javlibrary.com/en/star_list.php'],
+            // JOOXCR-345: vl_newrelease.php ends at page 25, so the catalog is reached through the performers of every letter.
+            'performer_listing_urls' => [
+                'https://www.javlibrary.com/en/star_list.php',
+                ...array_map(static fn(string $letter): string => 'https://www.javlibrary.com/en/star_list.php?prefix=' . $letter, range('A', 'Z')),
+            ],
+            // mode=2 is the option "everything (by date)" of the performer page; the listing queues 20 movies per request.
+            'performer_movies' => ['listing_url' => 'https://www.javlibrary.com/en/vl_star.php?&mode=2&s={id}'],
             'normalize' => ['title_locale' => 'en'],
         ],
         'javbus' => [

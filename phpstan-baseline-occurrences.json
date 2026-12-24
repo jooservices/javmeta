@@ -9,34 +9,6 @@
     ],
     "occurrences": [
         {
-            "path": "app/Console/Commands/Crawler/FeedPoolCommand.php",
-            "line": 195,
-            "identifier": "missingType.iterableValue",
-            "messageHash": "1d5bd369081836bbe38d37fb3277caf37c8661d4d9be7f019fff419a8f1824cc",
-            "sourceHash": "d50dd905aecd46020d3fad5499850c67644852a561fe78399f4ff84c3d50188d"
-        },
-        {
-            "path": "app/Console/Commands/Crawler/FeedPoolCommand.php",
-            "line": 195,
-            "identifier": "missingType.iterableValue",
-            "messageHash": "2fd348b7625f5aca595a9ad74782f8577dc678dc85303692d54017d0437a0378",
-            "sourceHash": "d50dd905aecd46020d3fad5499850c67644852a561fe78399f4ff84c3d50188d"
-        },
-        {
-            "path": "app/Console/Commands/Crawler/FeedPoolCommand.php",
-            "line": 195,
-            "identifier": "missingType.iterableValue",
-            "messageHash": "c1dcda884db3cb5a7a6ed47c7f059df97dfefbb626a67298243a0c22f2decae8",
-            "sourceHash": "d50dd905aecd46020d3fad5499850c67644852a561fe78399f4ff84c3d50188d"
-        },
-        {
-            "path": "app/Console/Commands/Crawler/FeedPoolCommand.php",
-            "line": 300,
-            "identifier": "missingType.iterableValue",
-            "messageHash": "db8492fae6c7632b5f43df4b63623d95ff5e7aa569bc77fe22acfb804715cfc4",
-            "sourceHash": "980bb50f2c4f146f6e0a0db27d091fb5c8e47466f022c7a1ec482fd76c188d12"
-        },
-        {
             "path": "app/Repositories/BusinessQueryRepository.php",
             "line": 73,
             "identifier": "argument.templateType",
@@ -45,49 +17,49 @@
         },
         {
             "path": "app/Repositories/CrawlQueueRepository.php",
-            "line": 241,
+            "line": 243,
             "identifier": "missingType.generics",
             "messageHash": "df0b976d1d864638dfcc932e33b0dfe1d2ad93602f90ad4c773be68b96b0613e",
             "sourceHash": "2bb75c6fb4a05a520114bbd1ab43c02e9fb254337e521af8327530aded23cd24"
         },
         {
             "path": "app/Repositories/CrawlQueueRepository.php",
-            "line": 241,
+            "line": 243,
             "identifier": "missingType.iterableValue",
             "messageHash": "745e602e662d495e013427fef91f030cc02b0cd6b6fd3eec0ff921f70574eb1a",
             "sourceHash": "2bb75c6fb4a05a520114bbd1ab43c02e9fb254337e521af8327530aded23cd24"
         },
         {
             "path": "app/Repositories/CrawlQueueRepository.php",
-            "line": 241,
+            "line": 243,
             "identifier": "missingType.iterableValue",
             "messageHash": "e6d483f04dc4dd545f86258ada7b0f72a779d66382679836af720f78015ddfcb",
             "sourceHash": "2bb75c6fb4a05a520114bbd1ab43c02e9fb254337e521af8327530aded23cd24"
         },
         {
             "path": "app/Repositories/CrawlQueueRepository.php",
-            "line": 543,
+            "line": 614,
             "identifier": "missingType.iterableValue",
             "messageHash": "bd45c4896ea71ac52615b7bcc71520862bb055fd9ab257088f22876fe6dfe9e7",
             "sourceHash": "ff3f789195e1f02299615c7f4c74d922b0c74b6fbbcf3e68ed4374a7beaaba49"
         },
         {
             "path": "app/Repositories/CrawlQueueRepository.php",
-            "line": 554,
+            "line": 625,
             "identifier": "missingType.iterableValue",
             "messageHash": "468ea4204d2148b7659c6703315cd35a729c5c820fea438877ee42366f40edeb",
             "sourceHash": "ded6b64bdcb778fb117955f2989f149ee657855957bbfe50d92defb0865274d1"
         },
         {
             "path": "app/Repositories/CrawlQueueRepository.php",
-            "line": 604,
+            "line": 675,
             "identifier": "missingType.iterableValue",
             "messageHash": "e25eeead851bb5249a9b0f0bf58211791d5e4da91e9ef653c1cb67423cd24629",
             "sourceHash": "95bb2907b44a1655441ff9b44d2267765d9c8c82a0119305e27be9f4ee95eff4"
         },
         {
             "path": "app/Repositories/CrawlStatsServiceRepository.php",
-            "line": 192,
+            "line": 214,
             "identifier": "missingType.iterableValue",
             "messageHash": "141c3faef0b507611d3337bea5774c03d9fd048dd7316338e7bc05af8acca321",
             "sourceHash": "bc7a19bd5573e334c971da0854747c6c1b23944ae4a6cbc618f5c9f1eebb248f"
@@ -234,7 +206,7 @@
         },
         {
             "path": "app/Services/Crawl/CrawlQueueService.php",
-            "line": 43,
+            "line": 44,
             "identifier": "missingType.iterableValue",
             "messageHash": "fcf8601ee97df0b7ffb2c2e1056bc269c0cc3093603968c3f27a4d8adc9b71b9",
             "sourceHash": "d6aa1b15fa4be3fd5be25c07fd8698f96ad720e3e292f8fccc061ce9dac9efc5"

@@ -62,6 +62,28 @@ final class CrawlStatsServiceRepository extends EloquentRepository implements Re
         return $counts;
     }
 
+    /** @return array<string, int> open rows (pending, retry pending or claimed) of every kind per source */
+    public function openRowsBySource(): array
+    {
+        return array_map(intval(...), DB::table('crawl_queue')
+            ->whereIn('status', [CrawlQueue::STATUS_PENDING, CrawlQueue::STATUS_RETRY_PENDING, CrawlQueue::STATUS_CLAIMED])
+            ->selectRaw('source_slug, COUNT(*) AS total')
+            ->groupBy('source_slug')
+            ->pluck('total', 'source_slug')
+            ->all());
+    }
+
+    /** @return array<string, int> pages read successfully per source since the hour of $since, from the hourly statistics */
+    public function pagesReadBySource(CarbonImmutable $since): array
+    {
+        return array_map(intval(...), DB::table('crawl_stats_hourly')
+            ->where('hour_at', '>=', $this->bound($since->startOfHour()))
+            ->selectRaw('source_slug, SUM(ok) AS total')
+            ->groupBy('source_slug')
+            ->pluck('total', 'source_slug')
+            ->all());
+    }
+
     /**
      * The last time each source stored a movie nobody had before, looking back to $since. A movie is new for the source that
      * stored it first, that is the source of the earliest movie_sources row of the movie; the time is the exact first sighting

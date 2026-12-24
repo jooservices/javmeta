@@ -567,6 +567,26 @@ return [
             'label' => 'Pause between listing loops (seconds)',
             'description' => 'After reading the whole listing, waits and then starts again from page 1.',
         ],
+        'crawl__known_pages_limit' => [
+            'label' => 'Stop after pages with nothing new',
+            'description' => 'A listing pass stops after this many pages in a row without a new item. A deep pass does not use this limit.',
+        ],
+        'crawl__deep_pass_interval_days' => [
+            'label' => 'Read the whole listing every (days)',
+            'description' => 'A deep pass reads every page to find missed items; counted from the last page of the previous deep pass.',
+        ],
+        'crawl__repeated_pages_limit' => [
+            'label' => 'Minimum repeated pages that end a deep pass',
+            'description' => 'A deep pass ends early only when the site repeats known content, and never before this many pages in a row without a new item.',
+        ],
+        'crawl__failed_page_retry_hours' => [
+            'label' => 'Retry a failed listing page after (hours)',
+            'description' => 'A failed listing page behind page one is read again after this time; the wait doubles with every retry.',
+        ],
+        'crawl__failed_page_retries' => [
+            'label' => 'Retries of a failed listing page',
+            'description' => 'After this many retries the page is tried again only when a deep pass reaches it. 0 turns the retries off.',
+        ],
         'crawl__recrawl_after_days' => [
             'label' => 'Recrawl incomplete movies after (days)',
             'description' => 'Movies below the minimum completeness tier are recrawled when the last crawl is older than this.',

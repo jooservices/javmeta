@@ -81,6 +81,9 @@ if (! app()->runningUnitTests()) {
     $scheduleCommand('crawler:prune-fetch-attempts')->daily()->withoutOverlapping();
     $scheduleCommand('crawler:stats-rollup')->hourly()->withoutOverlapping();
     $scheduleCommand('crawler:source-health')->dailyAt('04:00')->withoutOverlapping(120)->runInBackground();
+    // Coverage of each source: one page per source once a week, then the counts once a day; readers take the stored result.
+    $scheduleCommand('crawler:measure-catalog-sizes')->weeklyOn(0, '04:45')->withoutOverlapping(120)->runInBackground();
+    $scheduleCommand('crawler:catalog-coverage --refresh')->dailyAt('05:30')->withoutOverlapping(120)->runInBackground();
     $scheduleCommand('staging:readiness --report-only')->hourly()->withoutOverlapping();
     $scheduleCommand('telegram:poll')->everyMinute()->withoutOverlapping();
     $scheduleCommand('library:scan')->hourly()->withoutOverlapping();

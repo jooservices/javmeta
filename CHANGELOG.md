@@ -4,6 +4,28 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [1.5.0] - 2026-12-24
+
+### Added
+
+- Performer pages of JAV Database store the movie cards they show, and the movie list of every JAVLibrary performer is queued. `crawler:discover-performer-movies` does the same once for the performers that are already stored, without a request to a site (JOOXCR-345).
+- The coverage of each source is measured: the catalogue size the source states itself (unknown when it states none), what is discovered, stored and complete, and a sampled overlap. The counts run once a day; `crawler:catalog-coverage` and the data growth dashboard show the stored result (JOOXCR-343).
+
+### Changed
+
+- The feeder gives the queues of a lane one row per turn, so one kind of page can no longer use the whole budget, and a run pays for the time since the previous run, up to one minute (JOOXCR-756).
+- A listing pass ends after three pages in a row without a new item. Every page is still read every 14 days, and a deep pass over a site that repeats itself ends (JOOXCR-760).
+
+### Fixed
+
+- A listing page that failed is tried again with a growing pause, so the pages behind it are read (JOOXCR-760).
+- CrawlerX 1.10.2: the listings of madonna and its sister sites, Indies, DEEP'S and Smartflash no longer stop early, and AiSex performer statistics are read again (JOOXCR-758, JOOXCR-747).
+- Fetch methods that keep failing for a source are tried last, and a page our own parser cannot read no longer slows the source down (JOOXCR-759).
+
+### Database migrations
+
+None. Rolling back to v1.4.2 needs no schema change.
+
 ## [1.4.2] - 2026-12-23
 
 ### Fixed
