@@ -73,9 +73,14 @@ final class FetchListingJob implements ShouldQueue
         }
 
         $list = $result->list;
+        $terminalItems = config("javmeta_sources.sources.{$row->source_slug}.listing_items_terminal") === true;
+        $storedMovies = $terminalItems ? $this->storeMovies($row, $list) : null;
 
         if (in_array($list->entityType, ['movie', 'gallery'], true)) {
-            $detail = app(ListingPageRecorder::class)->record($row, $list);
+            $terminalNewItems = config("javmeta_sources.sources.{$row->source_slug}.listing_items_terminal") === true
+                ? ($storedMovies['new'] ?? 0)
+                : null;
+            $detail = app(ListingPageRecorder::class)->record($row, $list, $terminalNewItems);
             $this->recordEvent($row->source_slug, $list->entityType === 'gallery' ? 'gallery_listing_parsed' : 'listing_parsed', $row->url, $detail);
         } else {
             $this->recordEvent($row->source_slug, CrawlEvent::KIND_PARSE_DRIFT, $row->url, [
@@ -87,15 +92,22 @@ final class FetchListingJob implements ShouldQueue
         $activity->recordSuccess($source);
         $throttle->onSuccess($source, $latencySampleId);
         $this->markDone($row);
-        $this->storeMovies($row, $list);
+        if (! $terminalItems) {
+            $this->storeMovies($row, $list);
+        }
     }
 
-    /** Runs after the page is finished: a worker that is killed here loses only movies whose detail pages are queued, not the page. */
-    private function storeMovies(CrawlQueue $row, CrawlListResultDto $list): void
+    /** @return array{new: int, known: int, skipped: int, failed: int}|null */
+    private function storeMovies(CrawlQueue $row, CrawlListResultDto $list): ?array
     {
         $movies = app(ListedMovieStore::class);
         if ($list->entityType === 'movie' && $movies->supports($row->source_slug)) {
-            $this->recordEvent($row->source_slug, 'listed_movies_stored', $row->url, $movies->store($row->source_slug, $list));
+            $stored = $movies->store($row->source_slug, $list);
+            $this->recordEvent($row->source_slug, 'listed_movies_stored', $row->url, $stored);
+
+            return $stored;
         }
+
+        return null;
     }
 }

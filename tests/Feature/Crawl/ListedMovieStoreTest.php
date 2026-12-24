@@ -144,7 +144,7 @@ final class ListedMovieStoreTest extends CrawlerxContractTestCase
     {
         /** @var array<string, array<string, mixed>> $sources */
         $sources = config('javmeta_sources.sources');
-        self::assertSame(['avwiki'], array_keys(array_filter($sources, static fn(array $source): bool => ($source['store_listed_movies'] ?? false) === true)));
+        self::assertSame(['javdatabase', 'avwiki'], array_keys(array_filter($sources, static fn(array $source): bool => ($source['store_listed_movies'] ?? false) === true)));
 
         config()->set('javmeta_sources.sources.avwiki.store_listed_movies', false);
         $this->source('avwiki');

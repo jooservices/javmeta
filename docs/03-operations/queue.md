@@ -140,7 +140,7 @@ current pass only.
 
 ## Movies stored from a listing page
 
-A source that sets `store_listed_movies` in `config/javmeta_sources.php` (only `avwiki`) stores the movies of a listing page as soon as
+A source that sets `store_listed_movies` in `config/javmeta_sources.php` stores the movies of a listing page as soon as
 the page is finished, because its listing shows every field but the cover and the gallery. AV-Wiki has 195,139 posts at 20 per page and
 one request every 4 seconds, so reading each detail page alone takes about 9 days.
 
@@ -155,17 +155,30 @@ one request every 4 seconds, so reading each detail page alone takes about 9 day
   `createOrFirst` and locked before its first referencing row, and the performer is read after its row is held.
   `tests/Integration/ListedMovieConcurrencyTest.php` runs four processes against each other and requires no failure and no deadlock.
 
+JAV Database also sets `listing_items_terminal`: CrawlerX has no detail type for its movie URLs. The listing job stores each card
+and creates no movie detail queue row, so the feeder cannot claim one. For this source only, the listing pass uses the store result's
+`new` count to decide whether a page found new items. `persistCard` reports a movie as known only after this source has recorded it;
+a movie already present from another source is therefore new to JAV Database on its first listing sighting. Other sources continue to
+use newly created queue rows for pass counts. Its newest-first listing can stop a shallow pass after three pages with no new source
+observations, while the first deep pass continues through the full listing.
+
+The JAV Database listing has about 489,000 movies at 18 per page (about 27,174 pages). At a 7.4 second source gap, one uninterrupted
+deep pass needs about 55.7 hours of request pacing (2.3 days), excluding retries and database overhead. At roughly 4,000 pages per day,
+the shallow pass can discover newest-first additions continuously; a full catalog sweep is about 6.8 days at that throughput. The
+existing integration measurement stores 20 new cards in 3.9 seconds, versus a 180 second worker timeout; JAV Database's 18-card page
+is within that observed cost. Memory use is bounded to one page of 18 cards. Failed listing pages use the existing bounded exponential
+retry rules and are also reachable again on a later deep pass.
+
 Measured on PostgreSQL (integration stack): a page of 20 new movies stores in about 3.9 s, a page of known movies in 0.17 s.
 
 ## Bulk discovery from performer pages
 
-JAV Database and JAVLibrary are too large to read one movie page at a time, and their configured listings do not reach the whole catalog
-(CrawlerX has no JAV Database movie listing; the new releases of JAVLibrary end at page 25). A source that sets `performer_movies` in
+JAV Database and JAVLibrary are too large to read one movie page at a time, and JAVLibrary's new releases listing ends at page 25. A source that sets `performer_movies` in
 `config/javmeta_sources.php` finds its movies from the performer pages it already fetches:
 
 | Source | Seeds | What a performer page gives |
 |---|---|---|
-| `javdatabase` | `/idols/` (2,248 pages in the captured fixture, 18 performers each) | 18 movie cards per page, stored directly; `?ipage=N` (the `further_page_parameter`) is queued as another performer page. No detail row is queued: CrawlerX cannot read a movie page of this site. |
+| `javdatabase` | `/idols/` (2,248 pages in the captured fixture, 18 performers each) | 18 movie cards per page, stored directly; `?ipage=N` (the `further_page_parameter`) is queued as another performer page. The separate newest-first `/movies/` listing is configured below. No movie detail row is queued: CrawlerX cannot read a movie page of this site. |
 | `javlibrary` | `star_list.php` and its 26 letters, plus the new releases | The movie listing of the performer (`listing_url`, option "everything (by date)") is queued as a normal listing: 20 movies per page, each queued as a detail page. |
 
 A **card** is stored once per source and only with its own product code, title and URL. It records only the fields it shows, its image goes to
