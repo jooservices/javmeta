@@ -126,6 +126,7 @@ None. Rolling back to v1.4.0 needs no schema change.
 
 ### Changed
 
+- Every direct Composer dependency (Laravel framework 13.48.0, mongodb/mongodb 2.6.0, Pint, PHPUnit, PHPStan PHPUnit extension, CaptainHook) and every npm dependency of the UI and of the UI test project (Mantine 9.9.1, Vite 8.4.4, Playwright 1.66.0 and others) is at its latest release; `composer audit` reports no advisory (it reported 31 before) and `npm outdated` is empty in both projects (JOOXCR-732).
 - The PostgreSQL role connection alert now fires at 90% of the role limit instead of 60%, keeping the worker ceiling below the alert threshold and the threshold below the role limit (170 < 180 < 200 with the deployed reserve of 30); a unit test guards the repository values. The gauges `javmeta_worker_processes_configured` and `javmeta_worker_processes_fitted` are published alongside the existing connection budget metrics (JOOXCR-753).
 - The stored setting `alerts.pg_connections_max`, when it contains an absolute number, still overrides the percentage and must be cleared in Settings for the new threshold to apply. `queue.workers_per_queue` is set to 1 on the production nodes, the layout they already run (JOOXCR-753).
 - The CI workflow runs the shell gate `composer test:shell` (ShellCheck and the shell tests of the deploy, backup and install scripts) in the Lint job, so a ShellCheck regression turns the pull request red; it was not run by CI before. The CI image gets `python3`, which the shell test of `docker/dev/shared-run` needs (JOOXCR-752).
@@ -133,6 +134,9 @@ None. Rolling back to v1.4.0 needs no schema change.
 
 ### Fixed
 
+- Alert recovery policy state stays pending while any previously notified channel still has recovery attempts, so a channel that failed can retry after cooldown without duplicating recovery messages to channels that already accepted them. Exhausted channel failures are recorded in that channel's alert state (JOOXCR-734).
+- Stale rate alerts now close based on `last_sampled_at`, which is refreshed whenever a rule is measured; legacy events with no sample timestamp continue to use `started_at` (JOOXCR-740).
+- The installer refreshes systemd unit files as the operator, while no other deployment holds the target lock, before handing deployment to the service account. Its privilege check now asks only for the complete `systemctl` commands generated in that account's sudoers, so normal `--apply` restarts units without a grant for the path-dependent `refresh-units.sh` script (JOOXCR-739).
 - The PostgreSQL role connection limit is cast back to an integer when it comes from the cache. A Redis cache store returns the cached number as a string, so `PostgresConnectionUsage::currentRoleLimit()` violated its own `?int` return type on every call after the first: `php artisan alerts:evaluate` crashed and stopped evaluating every alert on the node, and the connection budget silently fell back to the configured limit of 120 instead of the real 200. Found by the 1.4.0 canary on the primary node and fixed before the release (JOOXCR-753).
 - The stored Horizon worker layout is no longer discarded when configured demand exceeds the PostgreSQL connection budget. The budget reads the role limit from PostgreSQL instead of a hard-coded 120, so a role allowed 200 connections gets the real limit; an over-budget layout is shrunk to fit, keeping at least one process per supervisor and never more than configured, instead of being replaced by the code-default layout. `horizon:reconcile-workers` reconciles toward that fitted layout instead of refusing every change. The condition is logged once per node and layout per hour instead of on every application boot, which on the primary node wrote 45,767 identical warning lines and 1,283 refusals in 24 hours. A budget that cannot hold one process per supervisor is refused loudly instead of silently falling back (JOOXCR-753).
 - The shell gate `composer test:shell` passes again with ShellCheck 0.9.0 (it reported 24 findings in 6 files on develop; CI does not run it) without any new suppression comment: `NODE_ROLE_CHANGED` is exported, `A && B || C` chains became `if` statements, the newest daily backup is picked with `find` instead of parsing `ls`, and the node role change tracking has tests (JOOXCR-750).
@@ -140,7 +144,7 @@ None. Rolling back to v1.4.0 needs no schema change.
 
 ### Database migrations
 
-None. This release contains no database migration.
+One additive migration: `2026_12_17_000001_add_last_sampled_at_to_alert_events` adds nullable `alert_events.last_sampled_at`; existing application versions ignore the column during rollback.
 
 ## [1.3.1] - 2026-12-11
 

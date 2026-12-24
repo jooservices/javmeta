@@ -12,22 +12,22 @@
     "license": "MIT",
     "require": {
         "php": "^8.5",
+        "ext-mbstring": "*",
         "ext-redis": "^6.3",
         "jooservices/client": "^4.6.0",
-        "jooservices/crawlerx": "^1.11.1",
-        "jooservices/dto": "^3.0",
+        "jooservices/crawlerx": "^1.11.0",
+        "jooservices/dto": "^4.0",
         "jooservices/exceptions": "^4.0",
         "jooservices/laravel-config": "^4.0",
         "jooservices/laravel-controller": "^4.0",
-        "jooservices/laravel-logging": "^4.0",
-        "jooservices/laravel-notifications": "^1.0.1",
+        "jooservices/laravel-logging": "^4.1",
+        "jooservices/laravel-notifications": "^1.1",
         "jooservices/laravel-repository": "^4.0",
         "laravel/framework": "^13",
         "laravel/horizon": "^5.50",
         "laravel/tinker": "^3",
         "mongodb/mongodb": "^2.0",
-        "sentry/sentry-laravel": "^4.29",
-        "ext-mbstring": "*"
+        "sentry/sentry-laravel": "^4.29"
     },
     "require-dev": {
         "captainhook/captainhook": "^5.23",

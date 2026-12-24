@@ -139,12 +139,6 @@ parameters:
 			path: app/Services/Alerts/AlertEvaluationService.php
 
 		-
-			message: '#^Method App\\Services\\Alerts\\AlertEvaluationService\:\:channelState\(\) has parameter \$event with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Services/Alerts/AlertEvaluationService.php
-
-		-
 			message: '#^Method App\\Services\\Alerts\\AlertEvaluationService\:\:notifyIfDue\(\) has parameter \$event with no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1

@@ -56,18 +56,21 @@ final class AlertEvaluationService
         foreach ($firing as $rule => $condition) {
             $event = $active[$rule] ?? null;
             if (! is_array($event)) {
+                $this->supersedePendingRecoveries($rule);
                 $event = $this->repository->createEvent([
                     'rule' => $rule,
                     'severity' => $condition['severity'],
                     'value' => $condition['value'],
                     'threshold' => $condition['threshold'],
                     'started_at' => now(),
+                    'last_sampled_at' => now(),
                 ]);
             } else {
                 $attributes = [
                     'severity' => $condition['severity'],
                     'value' => $condition['value'],
                     'threshold' => $condition['threshold'],
+                    'last_sampled_at' => now(),
                 ];
                 $this->persistEvent($event, $attributes);
             }
@@ -147,7 +150,12 @@ final class AlertEvaluationService
             'context' => $context,
         ];
 
-        $attributes = ['value' => $value, 'threshold' => $threshold, 'resolved_at' => now()];
+        $attributes = [
+            'value' => $value,
+            'threshold' => $threshold,
+            'last_sampled_at' => now(),
+            'resolved_at' => now(),
+        ];
         if (! (bool) config('javmeta_alerts.recovery_notice', true)) {
             $attributes['recovery_completed_at'] = now();
         }
@@ -169,13 +177,13 @@ final class AlertEvaluationService
      */
     private function closeIfStale(array &$event): void
     {
-        $startedAt = $event['started_at'] ?? null;
-        if ($startedAt === null) {
+        $lastSampledAt = $event['last_sampled_at'] ?? $event['started_at'] ?? null;
+        if ($lastSampledAt === null) {
             return;
         }
 
         $staleAfter = now()->subHours(max(1, (int) config('javmeta_alerts.stale_event_hours', 24)));
-        if (\Illuminate\Support\Carbon::parse($startedAt)->greaterThan($staleAfter)) {
+        if (CarbonImmutable::parse($lastSampledAt)->greaterThan($staleAfter)) {
             return;
         }
 
@@ -224,6 +232,7 @@ final class AlertEvaluationService
                 $message['body'],
                 $message['context'],
                 onlyChannels: $dueChannels,
+                recoveryManaged: true,
             );
             foreach ($delivered as $channel) {
                 $channelState[$channel]['recovery_notified_at'] = now()->getTimestamp();
@@ -232,17 +241,42 @@ final class AlertEvaluationService
 
         $complete = true;
         foreach ($openChannels as $channel) {
-            if (! is_numeric($channelState[$channel]['recovery_notified_at'] ?? null)
-                && (int) ($channelState[$channel]['recovery_attempts'] ?? 0) < $maxAttempts) {
-                $complete = false;
-                break;
+            if (is_numeric($channelState[$channel]['recovery_notified_at'] ?? null)) {
+                continue;
             }
+
+            if ((int) ($channelState[$channel]['recovery_attempts'] ?? 0) >= $maxAttempts) {
+                $channelState[$channel]['recovery_failed_at'] ??= now()->getTimestamp();
+
+                continue;
+            }
+
+            $complete = false;
         }
         $attributes = ['channel_state' => $channelState];
         if ($complete) {
             $attributes['recovery_completed_at'] = now();
         }
         $this->persistEvent($event, $attributes);
+    }
+
+    /**
+     * A rule that fires again ends the unfinished recovery of its previous episode before the new episode is opened,
+     * so the policy cause of the old episode is finalized and the new one starts its own escalation interval.
+     */
+    private function supersedePendingRecoveries(string $rule): void
+    {
+        $templateKey = $this->messages->templateKey($rule);
+        foreach ($this->repository->pendingRecoveries() as $pending) {
+            if ((string) $pending['rule'] !== $rule) {
+                continue;
+            }
+
+            $this->persistEvent($pending, ['recovery_completed_at' => now()]);
+            if ($templateKey !== null) {
+                app(\App\Services\Notifications\NotificationPolicyDispatcher::class)->resolveCause($templateKey, $rule);
+            }
+        }
     }
 
     private function retryPendingRecoveries(): void
@@ -286,7 +320,10 @@ final class AlertEvaluationService
         return false;
     }
 
-    /** @return array<string, array<string, int>> */
+    /**
+     * @param array<string, mixed> $event
+     * @return array<string, array<string, int>>
+     */
     private function channelState(array $event): array
     {
         $state = $event['channel_state'] ?? null;
