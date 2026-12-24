@@ -51,6 +51,22 @@ final class ListingPassState
         Cache::forget($this->chainKey($source, $url));
     }
 
+    /** Remembers which kind of pass read a page last, so that a deep pass knows the finished pages it still has to read. */
+    public function recordRead(string $source, string $url, bool $deep): void
+    {
+        if ($deep) {
+            Cache::forget($this->shallowReadKey($source, $url));
+
+            return;
+        }
+        Cache::put($this->shallowReadKey($source, $url), true, now()->addDays(self::TTL_DAYS));
+    }
+
+    public function wasReadShallow(string $source, string $url): bool
+    {
+        return Cache::has($this->shallowReadKey($source, $url));
+    }
+
     /** A deep pass read a page now; the interval to the next deep pass counts from the last such page. */
     public function touchDeepPass(string $source, string $kind): void
     {
@@ -105,6 +121,11 @@ final class ListingPassState
     private function chainKey(string $source, string $url): string
     {
         return 'crawl:listing-chain:' . $source . ':' . hash('sha256', $url);
+    }
+
+    private function shallowReadKey(string $source, string $url): string
+    {
+        return 'crawl:listing-shallow-read:' . $source . ':' . hash('sha256', $url);
     }
 
     private function passKey(string $what, string $source, string $kind): string
