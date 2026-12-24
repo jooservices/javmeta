@@ -6,11 +6,7 @@ namespace App\Services\Crawl;
 
 use App\Data\Crawl\MovieDraft;
 use App\Models\CrawlQueue;
-use App\Services\Normalize\NormalizationFailedException;
-use App\Services\Normalize\SourceNormalizerRegistry;
 use App\Services\Persist\MoviePersister;
-use App\Support\Code\SiteCodeCanonicalizer;
-use Carbon\CarbonImmutable;
 use JOOservices\CrawlerX\Dto\Entity\MovieDto;
 use JOOservices\CrawlerX\Dto\Entity\PerformerDto;
 
@@ -22,7 +18,7 @@ use JOOservices\CrawlerX\Dto\Entity\PerformerDto;
 final class PerformerMovieDiscovery
 {
     public function __construct(
-        private readonly SourceNormalizerRegistry $normalizers,
+        private readonly CardDraftBuilder $drafts,
         private readonly MoviePersister $movies,
         private readonly CrawlQueueService $queue,
     ) {}
@@ -81,12 +77,7 @@ final class PerformerMovieDiscovery
         return $found;
     }
 
-    /**
-     * A card needs its own product code, title and URL. The code is never derived from the title or the URL: a title such as
-     * "Blowjob 70" looks like a code.
-     *
-     * @param  array<array-key, mixed>  $card
-     */
+    /** @param  array<array-key, mixed>  $card */
     private function draft(string $sourceSlug, string $performerExternalId, array $card): ?MovieDraft
     {
         $movie = MovieDto::fromParsed(null, null, [
@@ -94,16 +85,8 @@ final class PerformerMovieDiscovery
             'performers' => [new PerformerDto(externalId: $performerExternalId)],
         ]);
         $url = $card['url'] ?? null;
-        $normalizer = $this->normalizers->forSlug($sourceSlug);
-        if (! is_string($url) || trim($url) === '' || $normalizer === null || SiteCodeCanonicalizer::resolve($sourceSlug, [$movie->code]) === null) {
-            return null;
-        }
 
-        try {
-            return $normalizer->normalizeMovie($movie, $movie->metadata, $sourceSlug, trim($url), CarbonImmutable::now());
-        } catch (NormalizationFailedException) {
-            return null;
-        }
+        return is_string($url) ? $this->drafts->build($sourceSlug, $movie, $url) : null;
     }
 
     /** @return array<string, mixed> */

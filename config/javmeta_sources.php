@@ -254,7 +254,7 @@ return [
             'gap_seconds_default' => 10,
             'gap_seconds_min' => 5,
             'gap_seconds_max' => 60,
-            'movie_listing_urls' => ['https://en.caribbeancom.com/eng/index2.htm'],
+            'movie_listing_urls' => ['https://en.caribbeancom.com/eng/index2.htm', 'https://en.caribbeancom.com/eng/listpages/all1.htm'],
             'normalize' => ['title_locale' => 'en'],
         ],
         'heyzo' => [
@@ -459,6 +459,8 @@ return [
             'gap_seconds_min' => 4,
             'gap_seconds_max' => 60,
             'movie_listing_urls' => ['https://av-wiki.net/wp-json/wp/v2/posts?per_page=20&page=1&_embed=1'],
+            // A listed post has every field but the images, so its movie is stored at once; the queued detail page adds them.
+            'store_listed_movies' => true,
         ],
         'comma' => [
             'name' => 'COMMA VISION',
@@ -811,7 +813,7 @@ return [
             'gap_seconds_default' => 8,
             'gap_seconds_min' => 4,
             'gap_seconds_max' => 60,
-            'movie_listing_urls' => ['https://javmenu.com/censored'],
+            'movie_listing_urls' => ['https://javmenu.com/censored', 'https://javmenu.com/uncensored'],
         ],
         'kirakira' => [
             'name' => 'kira*kira',
