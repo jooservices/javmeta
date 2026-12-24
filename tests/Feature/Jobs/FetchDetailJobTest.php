@@ -225,6 +225,7 @@ final class FetchDetailJobTest extends TestCase
         $this->assertDatabaseHas('crawl_events', ['source_slug' => 'onejav', 'kind' => CrawlEvent::KIND_PARSE_DRIFT]);
         $this->assertDatabaseHas('crawl_queue', ['id' => $row->id, 'status' => CrawlQueue::STATUS_FAILED, 'error_code' => CrawlErrorCode::NormalizationFailed->value]);
         $this->assertNotNull(Source::query()->find('onejav')?->last_error_at);
+        self::assertSame(2.0, (float) $source->refresh()->gap_seconds_current);
     }
 
     public function test_javbtc_without_a_product_code_or_detail_path_is_terminal_parse_failed(): void
@@ -253,12 +254,13 @@ final class FetchDetailJobTest extends TestCase
             'last_error' => 'JavBTC detail page has no recognizable product code.',
         ]);
         $this->assertDatabaseHas('crawl_events', ['source_slug' => 'javbtc', 'kind' => CrawlEvent::KIND_PARSE_DRIFT]);
+        self::assertSame(2.0, (float) $source->refresh()->gap_seconds_current);
         self::assertNull(app(CrawlQueueService::class)->claimNext('javbtc-no-code-retry-check', CrawlQueue::KIND_DETAIL));
     }
 
     public function test_missing_normalizer_fails_row_with_parse_drift(): void
     {
-        $source = Source::factory()->create(['slug' => 'mystery', 'base_url' => 'https://mystery.test']);
+        $source = Source::factory()->create(['slug' => 'mystery', 'base_url' => 'https://mystery.test', 'gap_seconds_current' => 2.0]);
         $row = CrawlQueue::factory()->create([
             'source_slug' => 'mystery',
             'url' => 'https://mystery.test/v/1',
@@ -274,6 +276,7 @@ final class FetchDetailJobTest extends TestCase
         $this->assertDatabaseHas('crawl_events', ['source_slug' => 'mystery', 'kind' => CrawlEvent::KIND_PARSE_DRIFT]);
         $this->assertDatabaseHas('crawl_queue', ['id' => $row->id, 'status' => CrawlQueue::STATUS_FAILED, 'error_code' => CrawlErrorCode::NormalizerMissing->value]);
         $this->assertNotNull(Source::query()->find('mystery')?->last_error_at);
+        self::assertSame(2.0, (float) $source->refresh()->gap_seconds_current);
     }
 
     public function test_unknown_source_slug_fails_row_without_throttle_or_circuit_touch(): void

@@ -131,7 +131,8 @@ feed pool hands out work: a source may have at most `floor(queue.pacing_horizon_
 horizon 60 seconds), and its jobs are delayed so that they start one gap apart. Rows that are still claimed from an
 earlier run count against the budget. The gap adapts to the answers of the site: rate limits, blocks and challenges
 double it up to `queue.gap_blocked_max_seconds` (default 600), or the override `max` for an overridden source; timeouts and network errors raise it by half up to the
-source maximum; parse and not-found errors do not change it; every success lowers it by 10 percent of the distance to
+source maximum; parse and not-found errors, including a page that was fetched fine but failed our own normalization
+(`normalization_failed`, `parse_failed`, `normalizer_missing`), do not change it (the detail and performer jobs pass that code to the throttle; parse-drift events and failure alerts are unchanged); every success lowers it by 10 percent of the distance to
 its minimum. The current adaptive gap is in `crawler:sources`, the status API and the metric `javmeta_source_gap_seconds`.
 
 `crawl.source_gap_overrides` is a database setting on Cài đặt → Vòng lặp crawl.

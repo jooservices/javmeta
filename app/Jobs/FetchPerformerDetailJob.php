@@ -80,7 +80,7 @@ final class FetchPerformerDetailJob implements ShouldQueue
             $this->recordEvent($row->source_slug, CrawlEvent::KIND_PARSE_DRIFT, $row->url, ['reason' => 'performer_normalize_failed']);
             $this->markFailed($row, CrawlErrorCode::NormalizationFailed, 'Performer normalization failed.');
             $activity->recordFailure($source, 'Performer normalization failed.');
-            $throttle->onFailure($source, null, $latencySampleId);
+            $throttle->onFailure($source, CrawlErrorCode::NormalizationFailed->value, $latencySampleId);
 
             return;
         }
