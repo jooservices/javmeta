@@ -92,9 +92,11 @@ return [
             'gap_seconds_default' => 10,
             'gap_seconds_min' => 5,
             'gap_seconds_max' => 45,
+            'movie_listing_urls' => ['https://www.javdatabase.com/movies/'],
             'performer_listing_urls' => ['https://www.javdatabase.com/idols/'],
-            // JOOXCR-345: CrawlerX has no movie listing or movie page for this site, but each performer page shows 18 movie
-            // cards with a code and a title; they are stored as they are and `?ipage=N` holds the rest of the list.
+            // Cards are complete enough to store; CrawlerX has no movie detail type for these URLs.
+            'store_listed_movies' => true,
+            'listing_items_terminal' => true,
             'performer_movies' => ['further_page_parameter' => 'ipage'],
             'normalize' => ['title_locale' => 'en'],
         ],
