@@ -93,8 +93,8 @@ final class MoviePersister implements MovieDraftSink
     }
 
     /**
-     * Stores a movie seen as a card in a list. A card shows only some fields, so it is recorded once per source: a movie the
-     * source already described keeps its values and only gains the performers of the card.
+     * Stores a movie seen in a list, on a performer page or a listing page. A card shows only some fields, so it is recorded once
+     * per source: a movie the source already described keeps its values and only gains the performers of the card.
      *
      * @return bool true when the source had not recorded the movie before
      */
@@ -131,10 +131,11 @@ final class MoviePersister implements MovieDraftSink
             $isNewMovie = ! app(MovieRepository::class)->modelQuery(MovieCode::class)->where('code_normalized', $code->value())->exists();
             $movieId = $this->merger->resolveMovieId($draft);
 
+            // Locked before the first row that references the movie: two jobs that each held such a row would wait for each other.
+            $movie = app(MovieRepository::class)->modelQuery(Movie::class)->lockForUpdate()->findOrFail($movieId);
             $this->appendObservations($movieId, $draft, $crawledAt, $isCard);
 
             $observations = $this->observationsFor($movieId);
-            $movie = app(MovieRepository::class)->modelQuery(Movie::class)->lockForUpdate()->findOrFail($movieId);
             $fieldsBefore = $this->populatedMovieFields($movie);
             $projection = $this->projectCoreFields($movie, $observations);
             $sharpDrop = $projection['sharp_drop'];
@@ -142,7 +143,7 @@ final class MoviePersister implements MovieDraftSink
 
             $this->upsertCode($movieId, $draft, $code, $crawledAt);
             $this->upsertGenres($movieId, $draft, $crawledAt);
-            if ($isCard) {
+            if ($isCard && ! $this->hasNamedCast($draft)) {
                 $this->creditStoredPerformers($movieId, $draft, $crawledAt);
             } else {
                 $this->upsertPerformers($movieId, $draft, $crawledAt);
@@ -168,18 +169,7 @@ final class MoviePersister implements MovieDraftSink
                 $attributes['needs_review'] = true;
             }
 
-            if ($this->gainedMovieField($fieldsBefore, $this->populatedMovieFields($movie))) {
-                $attributes['recrawl_attempts'] = 0;
-                $attributes['recrawl_status'] = null;
-            } elseif ($isRecrawl) {
-                $maxRounds = max(1, (int) config('javmeta_sources.defaults.recrawl.max_rounds', 3));
-                $attempts = min($maxRounds, (int) $movie->recrawl_attempts + 1);
-                $attributes['recrawl_attempts'] = $attempts;
-
-                if ($attempts >= $maxRounds) {
-                    $attributes['recrawl_status'] = Movie::RECRAWL_STATUS_COMPLETE_AS_POSSIBLE;
-                }
-            }
+            $attributes += $this->recrawlAttributes($movie, $fieldsBefore, $isRecrawl);
 
             $movie->forceFill($attributes);
             $this->fillSearchVector($movie);
@@ -203,7 +193,10 @@ final class MoviePersister implements MovieDraftSink
         }, self::PERSIST_ATTEMPTS);
 
         $this->dispatchIndex((int) $movie->getKey());
-        $this->archive($movie, $draft);
+        if (! $isCard || ! $movie->sources()->where('site_slug', $draft->sourceSlug)->exists()) {
+            // The archived page of a source holds more than its card.
+            $this->archive($movie, $draft);
+        }
 
         app(ObservabilityEmitter::class)->emitPersist('movie', [
             'source_slug' => $draft->sourceSlug,
@@ -498,10 +491,6 @@ final class MoviePersister implements MovieDraftSink
         $this->lockKnownCast($draft);
         foreach ($draft->performers as $performerDraft) {
             $performerDraft = $this->attributeNormalizer->normalizeDraft($performerDraft);
-            $previous = app(MovieRepository::class)->modelQuery(PerformerSource::class)->firstOrNew([
-                'site_slug' => $performerDraft->sourceSlug,
-                'external_id' => $performerDraft->externalId,
-            ]);
             $existing = app(MovieRepository::class)->modelQuery(Performer::class)->where('source_slug', $performerDraft->sourceSlug)
                 ->where('external_id', $performerDraft->externalId)->first();
             $existingProfile = $this->normalizedExistingPerformerProfile($existing, $performerDraft->sourceSlug);
@@ -509,6 +498,11 @@ final class MoviePersister implements MovieDraftSink
                 ['source_slug' => $performerDraft->sourceSlug, 'external_id' => $performerDraft->externalId],
                 $this->performerAttributes($performerDraft, $existingProfile, $crawledAt),
             );
+            // Read once the performer row is held: another job may have stored the same new performer until then.
+            $previous = app(MovieRepository::class)->modelQuery(PerformerSource::class)->firstOrNew([
+                'site_slug' => $performerDraft->sourceSlug,
+                'external_id' => $performerDraft->externalId,
+            ]);
 
             $this->identity->preserveRenamedSourceNames(
                 $previous,
@@ -574,6 +568,39 @@ final class MoviePersister implements MovieDraftSink
             );
         }
         $this->reconcileMovieCast($movieId, $draft, $crawledAt);
+    }
+
+    /**
+     * @param  array<string, bool>  $fieldsBefore
+     * @return array<string, mixed>
+     */
+    private function recrawlAttributes(Movie $movie, array $fieldsBefore, bool $isRecrawl): array
+    {
+        if ($this->gainedMovieField($fieldsBefore, $this->populatedMovieFields($movie))) {
+            return ['recrawl_attempts' => 0, 'recrawl_status' => null];
+        }
+        if (! $isRecrawl) {
+            return [];
+        }
+
+        $maxRounds = max(1, (int) config('javmeta_sources.defaults.recrawl.max_rounds', 3));
+        $attempts = min($maxRounds, (int) $movie->recrawl_attempts + 1);
+
+        return $attempts >= $maxRounds
+            ? ['recrawl_attempts' => $attempts, 'recrawl_status' => Movie::RECRAWL_STATUS_COMPLETE_AS_POSSIBLE]
+            : ['recrawl_attempts' => $attempts];
+    }
+
+    /** A performer page knows its performer only by id; a listing that shows names knows as much of the cast as a movie page. */
+    private function hasNamedCast(MovieDraft $draft): bool
+    {
+        foreach ($draft->performers as $performer) {
+            if (($performer->nameKanji ?? $performer->nameRomaji ?? $performer->nameKana) === null) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** Links the performers of the draft that are already stored, without touching their profile; returns how many links are new. */

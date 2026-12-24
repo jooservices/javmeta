@@ -135,6 +135,25 @@ new page retries, and never skips pages. Keep the cache on deploys (`optimize:cl
 ended before the last page, `ended` (`known_pages` or `repeating_pages`). Listing page counts in the coverage report describe the
 current pass only.
 
+## Movies stored from a listing page
+
+A source that sets `store_listed_movies` in `config/javmeta_sources.php` (only `avwiki`) stores the movies of a listing page as soon as
+the page is finished, because its listing shows every field but the cover and the gallery. AV-Wiki has 195,139 posts at 20 per page and
+one request every 4 seconds, so reading each detail page alone takes about 9 days.
+
+- No extra request: the page is one request for the gap and the success count, and `FetchListingJob` stores the movies after it has
+  marked the page done and queued the next link, so a killed worker never requests the page again.
+- The detail pages stay queued and are never skipped: the later detail page fills the cover, the gallery and the metadata.
+- A movie the source already stored (from a detail page or an earlier listing) keeps every value and gets no new row; a card never
+  writes a null over a value, and the archived page is not replaced by the card.
+- One movie that cannot be stored is reported and counted as `failed`; the others, the page and its next link are not lost.
+- The `listed_movies_stored` event carries `new`, `known`, `skipped` (no product code or title) and `failed`.
+- A listing and a detail job may store the same new movie or performer at the same time: the movie row is created with
+  `createOrFirst` and locked before its first referencing row, and the performer is read after its row is held.
+  `tests/Integration/ListedMovieConcurrencyTest.php` runs four processes against each other and requires no failure and no deadlock.
+
+Measured on PostgreSQL (integration stack): a page of 20 new movies stores in about 3.9 s, a page of known movies in 0.17 s.
+
 ## Bulk discovery from performer pages
 
 JAV Database and JAVLibrary are too large to read one movie page at a time, and their configured listings do not reach the whole catalog
