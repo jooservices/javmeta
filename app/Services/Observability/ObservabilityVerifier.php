@@ -6,8 +6,11 @@ namespace App\Services\Observability;
 
 final class ObservabilityVerifier
 {
+    public const DEFAULT_DESTINATION = 'javmeta_telegram';
+
     public function __construct(
         private readonly ObservabilityComparator $comparator = new ObservabilityComparator(),
+        private readonly string $defaultDestination = self::DEFAULT_DESTINATION,
     ) {}
 
     /**
@@ -138,7 +141,7 @@ final class ObservabilityVerifier
         }
 
         $problems = [];
-        foreach ($this->destinationNames($definition['destinations'] ?? null) as $required) {
+        foreach ($this->destinationNames($definition['destinations'] ?? [$this->defaultDestination]) as $required) {
             if (! in_array($required, $installedNames, true)) {
                 $problems[] = sprintf('missing required destination "%s"', $required);
             }

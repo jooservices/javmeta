@@ -151,7 +151,7 @@ final class ObservabilityComparator
         $decodedDesired = json_decode($desired, true);
         $decodedExisting = json_decode($existing, true);
         if (json_last_error() === JSON_ERROR_NONE && is_array($decodedDesired) && is_array($decodedExisting)) {
-            return $this->valuesMatch($decodedDesired, $decodedExisting);
+            return $this->valuesMatch($decodedDesired, $decodedExisting, true);
         }
 
         return $desired === $existing;
@@ -163,15 +163,28 @@ final class ObservabilityComparator
      */
     private function subsetMatches(array $desired, array $existing): bool
     {
+        return $this->arraysMatch($desired, $existing, false);
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $desired
+     * @param  array<array-key, mixed>  $existing
+     */
+    private function arraysMatch(array $desired, array $existing, bool $exact): bool
+    {
         if (array_is_list($desired)) {
-            return $this->listMatches($desired, $existing);
+            return $this->listMatches($desired, $existing, $exact);
+        }
+
+        if ($exact && count($desired) !== count($existing)) {
+            return false;
         }
 
         foreach ($desired as $key => $value) {
             if (! array_key_exists($key, $existing)) {
                 return false;
             }
-            if (! $this->valuesMatch($value, $existing[$key])) {
+            if (! $this->valuesMatch($value, $existing[$key], $exact)) {
                 return false;
             }
         }
@@ -183,14 +196,14 @@ final class ObservabilityComparator
      * @param  list<mixed>  $desired
      * @param  array<array-key, mixed>  $existing
      */
-    private function listMatches(array $desired, array $existing): bool
+    private function listMatches(array $desired, array $existing, bool $exact): bool
     {
         if (! array_is_list($existing) || count($desired) !== count($existing)) {
             return false;
         }
 
         foreach ($desired as $index => $value) {
-            if (! $this->valuesMatch($value, $existing[$index])) {
+            if (! $this->valuesMatch($value, $existing[$index], $exact)) {
                 return false;
             }
         }
@@ -198,10 +211,10 @@ final class ObservabilityComparator
         return true;
     }
 
-    private function valuesMatch(mixed $desired, mixed $existing): bool
+    private function valuesMatch(mixed $desired, mixed $existing, bool $exact): bool
     {
         if (is_array($desired)) {
-            return is_array($existing) && $this->subsetMatches($desired, $existing);
+            return is_array($existing) && $this->arraysMatch($desired, $existing, $exact);
         }
 
         if ((is_int($desired) || is_float($desired)) && (is_int($existing) || is_float($existing))) {
@@ -213,10 +226,6 @@ final class ObservabilityComparator
 
     private function urlProblem(string $url): ?string
     {
-        if ($this->containsPlaceholder($url)) {
-            return 'destination URL contains a placeholder';
-        }
-
         $parts = parse_url($url);
         if (! is_array($parts)) {
             return 'destination URL is invalid';
@@ -233,7 +242,37 @@ final class ObservabilityComparator
         }
 
         $path = (string) ($parts['path'] ?? '');
-        if (preg_match('#/bot([^/]*)/sendMessage$#i', $path, $matches) === 1 && $this->containsPlaceholder($matches[1])) {
+        if (preg_match('#^(.*)/bot([^/]*)/sendMessage$#i', $path, $matches) === 1) {
+            return $this->telegramUrlProblem($parts, $matches[1], $matches[2]);
+        }
+
+        if ($this->containsPlaceholder($url)) {
+            return 'destination URL contains a placeholder';
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, int|string>  $parts
+     */
+    private function telegramUrlProblem(array $parts, string $pathPrefix, string $token): ?string
+    {
+        $nonTokenParts = [
+            (string) ($parts['host'] ?? ''),
+            (string) ($parts['user'] ?? ''),
+            (string) ($parts['pass'] ?? ''),
+            $pathPrefix,
+            (string) ($parts['query'] ?? ''),
+            (string) ($parts['fragment'] ?? ''),
+        ];
+        foreach ($nonTokenParts as $part) {
+            if ($part !== '' && $this->containsPlaceholder($part)) {
+                return 'destination URL contains a placeholder';
+            }
+        }
+
+        if (preg_match('/^\d+:[A-Za-z0-9_-]+$/', $token) !== 1) {
             return 'Telegram destination bot token is empty or a placeholder';
         }
 

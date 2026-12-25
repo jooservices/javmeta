@@ -13,7 +13,7 @@ use Throwable;
 
 final class ObservabilityImporter
 {
-    private const TELEGRAM_TEMPLATE_NAME = 'javmeta_telegram';
+    private const TELEGRAM_TEMPLATE_NAME = ObservabilityVerifier::DEFAULT_DESTINATION;
 
     private const TELEGRAM_CRITICAL_TEMPLATE_NAME = 'javmeta_telegram_critical';
 
@@ -29,7 +29,7 @@ final class ObservabilityImporter
         ?ObservabilityVerifier $verifier = null,
     ) {
         $this->comparator = $comparator ?? new ObservabilityComparator();
-        $this->verifier = $verifier ?? new ObservabilityVerifier($this->comparator);
+        $this->verifier = $verifier ?? new ObservabilityVerifier($this->comparator, self::TELEGRAM_TEMPLATE_NAME);
     }
 
     /**

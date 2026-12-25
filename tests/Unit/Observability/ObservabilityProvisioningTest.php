@@ -283,7 +283,7 @@ final class ObservabilityProvisioningTest extends TestCase
             ->expectsOutputToContain('destination: javmeta_telegram -> https://api.telegram.org/bot<redacted>/sendMessage')
             ->expectsOutputToContain('dashboard: JAVMETA Operations (operations.json)')
             ->expectsOutputToContain('alert: javmeta_dependency_down (stream=metrics:javmeta_dep_up, destinations=javmeta_telegram, enabled=true)')
-            ->doesntExpectOutputToContain('unit-test-token')
+            ->doesntExpectOutputToContain('12345:unit-test-token')
             ->doesntExpectOutputToContain('unit-test-chat')
             ->assertSuccessful();
 
@@ -301,6 +301,14 @@ final class ObservabilityProvisioningTest extends TestCase
         self::assertTrue($comparator->templateMatches(
             ['name' => 't', 'title' => 'T', 'type' => 'http', 'body' => '{"chat_id":"1","text":"hi"}'],
             ['name' => 't', 'title' => 'T', 'type' => 'http', 'body' => '{"text":"hi","chat_id":"1"}', 'isDefault' => false],
+        ));
+        self::assertFalse($comparator->templateMatches(
+            ['name' => 't', 'title' => 'T', 'type' => 'http', 'body' => '{"chat_id":"1","text":"hi"}'],
+            ['name' => 't', 'title' => 'T', 'type' => 'http', 'body' => '{"chat_id":"1","text":"hi","parse_mode":"HTML"}'],
+        ));
+        self::assertFalse($comparator->templateMatches(
+            ['name' => 't', 'title' => 'T', 'type' => 'http', 'body' => '{"blocks":[{"text":"hi"}]}'],
+            ['name' => 't', 'title' => 'T', 'type' => 'http', 'body' => '{"blocks":[{"text":"hi","extra":true}]}'],
         ));
         self::assertTrue($comparator->templateMatches(
             ['name' => 't', 'title' => 'T', 'type' => 'http', 'body' => 'plain-body'],
@@ -352,24 +360,35 @@ final class ObservabilityProvisioningTest extends TestCase
         self::assertNotNull($comparator->destinationProblem(['url' => 'https://oo.local.invalid/hook']));
         self::assertNotNull($comparator->destinationProblem(['url' => 'https://api.telegram.org/bot/sendMessage']));
         self::assertNotNull($comparator->destinationProblem(['url' => 'https://api.telegram.org/bot<TOKEN>/sendMessage']));
+        self::assertNotNull($comparator->destinationProblem(['url' => 'https://api.telegram.org/botreplace-with-token/sendMessage']));
+        self::assertNotNull($comparator->destinationProblem(['url' => 'https://api.telegram.org/botabc/sendMessage']));
+        self::assertNotNull($comparator->destinationProblem(['url' => 'https://example.com/bot12345:valid_token/sendMessage']));
+        self::assertNotNull($comparator->destinationProblem(['url' => 'https://api.telegram.org/bot12345:valid_token/sendMessage?chat_id=todo']));
+        self::assertNotNull($comparator->destinationProblem(['url' => 'https://hooks.internal/replace-with-hook']));
+        self::assertNull($comparator->destinationProblem(['url' => 'https://hooks.internal/alerts']));
+        self::assertNull($comparator->destinationProblem(['url' => 'https://api.telegram.org/bot12345:AAH_toDo_your-changeme/sendMessage']));
         self::assertNotNull($comparator->destinationProblem(
-            ['url' => 'https://api.telegram.org/botabc/sendMessage', 'template' => 'missing'],
+            ['url' => 'https://api.telegram.org/bot12345:valid_token/sendMessage', 'template' => 'missing'],
             null,
         ));
         self::assertNotNull($comparator->destinationProblem(
-            ['url' => 'https://api.telegram.org/botabc/sendMessage', 'template' => 'empty'],
+            ['url' => 'https://api.telegram.org/bot12345:valid_token/sendMessage', 'template' => 'empty'],
             ['name' => 'empty', 'body' => ''],
         ));
         self::assertNotNull($comparator->destinationProblem(
-            ['url' => 'https://api.telegram.org/botabc/sendMessage', 'template' => 'bad_chat'],
+            ['url' => 'https://api.telegram.org/bot12345:valid_token/sendMessage', 'template' => 'bad_chat'],
             ['name' => 'bad_chat', 'body' => '{"chat_id":"replace-with-chat","text":"ok"}'],
         ));
+        self::assertNotNull($comparator->destinationProblem(
+            ['url' => 'https://api.telegram.org/bot12345:valid_token/sendMessage', 'template' => 'blank_chat'],
+            ['name' => 'blank_chat', 'body' => '{"chat_id":"   ","text":"ok"}'],
+        ));
         self::assertNull($comparator->destinationProblem(
-            ['url' => 'https://api.telegram.org/botabc/sendMessage'],
+            ['url' => 'https://api.telegram.org/bot12345:valid_token/sendMessage'],
             null,
         ));
         self::assertNull($comparator->destinationProblem(
-            ['url' => 'https://api.telegram.org/botabc/sendMessage', 'template' => 'ok'],
+            ['url' => 'https://api.telegram.org/bot12345:valid_token/sendMessage', 'template' => 'ok'],
             ['name' => 'ok', 'body' => '{"chat_id":"-100123","text":"{{.alert_name}}"}'],
         ));
     }
@@ -391,7 +410,7 @@ final class ObservabilityProvisioningTest extends TestCase
                 ['name' => 'rule_unknown_dest', 'enabled' => true, 'destinations' => ['ghost_dest']],
             ],
             installedDestinations: [
-                ['name' => 'other_valid', 'url' => 'https://api.telegram.org/botabc/sendMessage', 'template' => 'ok'],
+                ['name' => 'other_valid', 'url' => 'https://api.telegram.org/bot12345:valid_token/sendMessage', 'template' => 'ok'],
             ],
             installedTemplates: [
                 ['name' => 'ok', 'body' => '{"chat_id":"-100123","text":"ok"}'],
@@ -406,6 +425,46 @@ final class ObservabilityProvisioningTest extends TestCase
         self::assertStringContainsString('no destinations configured', $report['unrouted_rules'][0]['reason']);
         self::assertStringContainsString('missing required destination "javmeta_telegram"', $report['unrouted_rules'][1]['reason']);
         self::assertStringContainsString('destination "ghost_dest" does not exist', $report['unrouted_rules'][2]['reason']);
+    }
+
+    public function test_verifier_applies_default_destination_when_definition_omits_destinations(): void
+    {
+        $verifier = new ObservabilityVerifier();
+        $destinations = [
+            ['name' => 'other_valid', 'url' => 'https://api.telegram.org/bot12345:valid_token/sendMessage', 'template' => 'ok'],
+            ['name' => 'javmeta_telegram', 'url' => 'https://api.telegram.org/bot12345:valid_token/sendMessage', 'template' => 'ok'],
+        ];
+        $templates = [
+            ['name' => 'ok', 'body' => '{"chat_id":"-100123","text":"ok"}'],
+        ];
+
+        $wrongRoute = $verifier->verify(
+            expectedDashboards: [['title' => 'Dash A']],
+            expectedAlerts: [['name' => 'rule_default_dest', 'enabled' => true]],
+            installedDashboards: [['title' => 'Dash A']],
+            installedAlerts: [['name' => 'rule_default_dest', 'enabled' => true, 'destinations' => ['other_valid']]],
+            installedDestinations: $destinations,
+            installedTemplates: $templates,
+        );
+
+        self::assertFalse($wrongRoute['ok']);
+        self::assertCount(1, $wrongRoute['unrouted_rules']);
+        self::assertStringContainsString(
+            'missing required destination "javmeta_telegram"',
+            $wrongRoute['unrouted_rules'][0]['reason'],
+        );
+
+        $expectedRoute = $verifier->verify(
+            expectedDashboards: [['title' => 'Dash A']],
+            expectedAlerts: [['name' => 'rule_default_dest', 'enabled' => true]],
+            installedDashboards: [['title' => 'Dash A']],
+            installedAlerts: [['name' => 'rule_default_dest', 'enabled' => true, 'destinations' => ['javmeta_telegram']]],
+            installedDestinations: $destinations,
+            installedTemplates: $templates,
+        );
+
+        self::assertTrue($expectedRoute['ok']);
+        self::assertSame([], $expectedRoute['unrouted_rules']);
     }
 
     /** @return list<array{id: string, definition: array<string, mixed>}> */
@@ -469,7 +528,7 @@ final class ObservabilityProvisioningTest extends TestCase
         return [
             [
                 'name' => 'javmeta_telegram',
-                'url' => 'https://api.telegram.org/botunit-test-token/sendMessage',
+                'url' => 'https://api.telegram.org/bot12345:unit-test-token/sendMessage',
                 'method' => 'post',
                 'type' => 'http',
                 'template' => 'javmeta_telegram',
@@ -477,7 +536,7 @@ final class ObservabilityProvisioningTest extends TestCase
             ],
             [
                 'name' => 'javmeta_telegram_critical',
-                'url' => 'https://api.telegram.org/botunit-test-token/sendMessage',
+                'url' => 'https://api.telegram.org/bot12345:unit-test-token/sendMessage',
                 'method' => 'post',
                 'type' => 'http',
                 'template' => 'javmeta_telegram_critical',
@@ -517,7 +576,7 @@ final class ObservabilityProvisioningTest extends TestCase
             'openobserve.email' => 'unit@example.test',
             'openobserve.password' => 'unit-test-password',
             'openobserve.timeout' => 1,
-            'laravel-notifications.channels.telegram.bot_token' => $includeTelegram ? 'unit-test-token' : '',
+            'laravel-notifications.channels.telegram.bot_token' => $includeTelegram ? '12345:unit-test-token' : '',
             'laravel-notifications.channels.telegram.chat_id' => $includeTelegram ? 'unit-test-chat' : '',
             'laravel-notifications.channels.telegram.api_base' => 'https://api.telegram.org',
             'javmeta_alerts.telegram.bot_token' => '',

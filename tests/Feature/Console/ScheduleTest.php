@@ -296,11 +296,15 @@ final class ScheduleTest extends TestCase
         $this->assertCount(1, $provision);
         $this->assertSame('0 2 * * *', $provision[0]->expression);
         $this->assertTrue($provision[0]->withoutOverlapping);
+        $this->assertSame(120, $provision[0]->expiresAt);
+        $this->assertTrue($provision[0]->runInBackground);
 
         $this->assertCount(1, $verify);
         $this->assertStringContainsString('--verify', (string) $verify[0]->command);
         $this->assertSame('30 2 * * *', $verify[0]->expression);
         $this->assertTrue($verify[0]->withoutOverlapping);
+        $this->assertSame(120, $verify[0]->expiresAt);
+        $this->assertTrue($verify[0]->runInBackground);
 
         Log::shouldReceive('error')
             ->twice()

@@ -268,7 +268,7 @@ run_provision() {
     OPENOBSERVE_URL="$base_url" \
     OPENOBSERVE_EMAIL=fake-oo@local.test \
     OPENOBSERVE_PASSWORD=fake-oo-pass \
-    NOTIFICATION_TELEGRAM_BOT_TOKEN=fake-bot-token \
+    NOTIFICATION_TELEGRAM_BOT_TOKEN=12345:fake-bot-token \
     NOTIFICATION_TELEGRAM_CHAT_ID=-100424242 \
     bash "$root/deploy/observability/provision.sh" "$@"
 }
@@ -290,7 +290,7 @@ grep -q 'Dry run:' "$fixture/dry.log" || fail 'dry-run missing header'
 grep -q 'destination: javmeta_telegram -> https://api.telegram.org/bot<redacted>/sendMessage' "$fixture/dry.log" || fail 'dry-run missing redacted javmeta_telegram'
 grep -q 'alert: javmeta_dependency_down' "$fixture/dry.log" || fail 'dry-run missing javmeta_dependency_down'
 grep -q 'dashboard: JAVMETA Operations' "$fixture/dry.log" || fail 'dry-run missing dashboard'
-if grep -q 'fake-bot-token' "$fixture/dry.log"; then
+if grep -q '12345:fake-bot-token' "$fixture/dry.log"; then
   fail 'dry-run leaked bot token'
 fi
 stats="$(curl -fsS "${base_url}/_test/stats")"

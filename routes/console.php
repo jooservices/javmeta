@@ -92,6 +92,6 @@ if (! app()->runningUnitTests()) {
     // UI API (v2): the search tables are rebuilt from the catalogue every 20 minutes.
     $scheduleCommand('xcrawler:read-models:refresh')->cron('*/20 * * * *')->withoutOverlapping();
     // Heal OpenObserve dashboard/alert drift daily, then verify and log any remaining drift.
-    $scheduleCommand('observability:import')->dailyAt('02:00')->withoutOverlapping();
-    $scheduleCommand('observability:import --verify')->dailyAt('02:30')->withoutOverlapping();
+    $scheduleCommand('observability:import')->dailyAt('02:00')->withoutOverlapping(120)->runInBackground();
+    $scheduleCommand('observability:import --verify')->dailyAt('02:30')->withoutOverlapping(120)->runInBackground();
 }
