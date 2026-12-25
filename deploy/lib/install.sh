@@ -10,6 +10,18 @@ step() {
   if [[ "$1" == unit_action || "$1" == refresh_systemd_units ]]; then "$@"; else "$@" >/dev/null 2>&1; fi
   log "OK: $label ($((SECONDS-started))s), exit status verified"
 }
+optional_step() {
+  local label="$1" started=$SECONDS status=0
+  shift
+  log "START: $label"
+  if "$@" >/dev/null 2>&1; then
+    log "OK: $label ($((SECONDS-started))s), exit status verified"
+  else
+    status=$?
+    log "WARNING: $label ($((SECONDS-started))s), exit status $status; continuing deployment"
+  fi
+  return 0
+}
 ask() {
   local key="$1" label="$2" secret="$3" value
   if [[ "$secret" == true ]]; then
@@ -430,6 +442,7 @@ apply_release() {
     step 'Remove legacy Telegram credentials from database settings' php artisan settings:purge-telegram-credentials
     step 'Create Elasticsearch mappings before crawl' php artisan es:setup
     step 'Synchronize crawler sources' php artisan crawler:sync-sources
+    optional_step 'Provision OpenObserve dashboards and alerts' php artisan observability:import
     if [[ -z "$previous" ]]; then
       step 'Create owner and private credentials file' owner_credentials
     else

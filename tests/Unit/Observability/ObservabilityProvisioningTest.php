@@ -7,6 +7,7 @@ namespace Tests\Unit\Observability;
 use App\Services\Observability\ObservabilityComparator;
 use App\Services\Observability\ObservabilityVerifier;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use JOOservices\Client\Client\ClientBuilder;
 use JOOservices\Client\Testing\TestResponse;
 use JOOservices\Client\Testing\TestResponseSequence;
@@ -236,9 +237,38 @@ final class ObservabilityProvisioningTest extends TestCase
 
         $this->artisan('observability:import', ['--verify' => true])->assertSuccessful();
 
+        Log::shouldReceive('error')
+            ->once()
+            ->withArgs(static fn(string $message, array $context): bool => $message === 'OpenObserve observability verification failed.'
+                && str_contains((string) ($context['error'] ?? ''), 'Missing required observability importer configuration'))
+            ->andReturnNull();
+
         config()->set(['openobserve.url' => '', 'openobserve.password' => '']);
         $this->artisan('observability:import', ['--verify' => true])
             ->expectsOutputToContain('Missing required observability importer configuration')
+            ->assertFailed();
+    }
+
+    public function test_verify_logs_structured_drift_details_on_failure(): void
+    {
+        $this->configureImporter();
+
+        $this->respond('GET', '/api/javmeta_it/alerts/templates', [[]]);
+        $this->respond('GET', '/api/javmeta_it/alerts/destinations', [[]]);
+        $this->respond('GET', '/api/javmeta_it/dashboards', [['dashboards' => []]]);
+        $this->respond('GET', '/api/v2/javmeta_it/alerts', [['list' => []]]);
+
+        Log::shouldReceive('error')
+            ->once()
+            ->withArgs(static fn(string $message, array $context): bool => $message === 'OpenObserve observability verification failed.'
+                && is_array($context['missing_dashboards'] ?? null)
+                && $context['missing_dashboards'] !== []
+                && is_array($context['missing_rules'] ?? null)
+                && $context['missing_rules'] !== [])
+            ->andReturnNull();
+
+        $this->artisan('observability:import', ['--verify' => true])
+            ->expectsOutputToContain('OpenObserve observability verification failed.')
             ->assertFailed();
     }
 

@@ -6,6 +6,7 @@ namespace App\Console\Commands\Observability;
 
 use App\Services\Observability\ObservabilityImporter;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 final class ImportCommand extends Command
@@ -55,6 +56,9 @@ final class ImportCommand extends Command
         try {
             $report = $importer->verify();
         } catch (Throwable $error) {
+            Log::error('OpenObserve observability verification failed.', [
+                'error' => $error->getMessage(),
+            ]);
             $this->components->error($error->getMessage());
 
             return self::FAILURE;
@@ -70,6 +74,13 @@ final class ImportCommand extends Command
             return self::SUCCESS;
         }
 
+        Log::error('OpenObserve observability verification failed.', [
+            'missing_dashboards' => $report['missing_dashboards'],
+            'missing_rules' => $report['missing_rules'],
+            'disabled_rules' => $report['disabled_rules'],
+            'unrouted_rules' => $report['unrouted_rules'],
+            'placeholder_destinations' => $report['placeholder_destinations'],
+        ]);
         $this->renderVerifyFailures($report);
 
         return self::FAILURE;
