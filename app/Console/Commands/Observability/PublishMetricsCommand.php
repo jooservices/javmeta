@@ -27,6 +27,7 @@ use App\Services\Archive\MongoArchiveWriteHealth;
 use App\Services\Crawl\CrawlerxFetchMethodPlan;
 use App\Services\Crawl\CrawlLaneService;
 use App\Services\Crawl\CrawlPriority;
+use App\Services\Crawl\CrawlQueueCensus;
 use App\Services\Crawl\CrawlStatsOperationalSampler;
 use App\Services\Crawl\FeedPoolDiagnostics;
 use App\Services\Crawl\CatalogCoverage;
@@ -49,6 +50,7 @@ use App\Services\Report\ReportMetrics;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Schema;
@@ -89,8 +91,11 @@ final class PublishMetricsCommand extends Command
         PostgresConnectionBudget $connectionBudget,
         ResponseCacheMetrics $responseCacheMetrics,
     ): int {
+        // One read of the whole queue table serves every queue figure of this run.
+        $census = new CrawlQueueCensus();
+
         try {
-            $statsSampler->sample();
+            $statsSampler->sample($census);
         } catch (Throwable $exception) {
             Log::warning('Crawl stats sampling failed.', ['exception' => $exception::class, 'message' => $exception->getMessage()]);
         }
@@ -105,11 +110,11 @@ final class PublishMetricsCommand extends Command
         $points = array_merge(
             MetricFamilies::when('politeness', fn(): array => array_merge($this->sourceMetrics($sourceFreshness, $gapPolicy, $throttle), $fleet->politeness())),
             MetricFamilies::when('queue', fn(): array => array_merge(
-                $this->queueMetrics(),
-                $this->coverageMetrics(),
+                $this->queueMetrics($census),
+                $this->coverageMetrics($census),
                 $this->crawlDispatchMetrics($dispatchHeartbeat),
                 $this->crawlEventMetrics(),
-                $fleet->queue(),
+                $fleet->queue($census),
             )),
             MetricFamilies::when('feed', static fn(): array => $feedPoolDiagnostics->metricPointsForMinute(CarbonImmutable::now()->startOfMinute()->subMinute())),
             MetricFamilies::when('fetch', fn(): array => array_merge(
@@ -288,10 +293,10 @@ final class PublishMetricsCommand extends Command
      *
      * @return list<array{name: string, value: float|int, labels?: array<string, string>}>
      */
-    private function coverageMetrics(): array
+    private function coverageMetrics(CrawlQueueCensus $census): array
     {
         $points = [];
-        foreach (app(SourceCoverage::class)->report() as $row) {
+        foreach (app(SourceCoverage::class)->report(null, $census) as $row) {
             $labels = ['source_slug' => $row['source_slug']];
             $values = [
                 'crawl_coverage_listing_discovered' => $row['listing_discovered'],
@@ -350,19 +355,14 @@ final class PublishMetricsCommand extends Command
     /**
      * @return list<array{name: string, value: float|int, labels?: array<string, string>}>
      */
-    private function queueMetrics(): array
+    private function queueMetrics(CrawlQueueCensus $census): array
     {
         $points = [];
-        $rows = app(ObservabilityServiceRepository::class)->modelQuery(CrawlQueue::class)
-            ->selectRaw('status, count(*) as c')
-            ->groupBy('status')
-            ->get();
-
-        foreach ($rows as $row) {
+        foreach ($census->byStatus() as $status => $total) {
             $points[] = [
                 'name' => MetricStreams::NAMES['crawl_queue_depth'],
-                'value' => (int) $row->getAttribute('c'),
-                'labels' => ['status' => (string) $row->status],
+                'value' => $total,
+                'labels' => ['status' => (string) $status],
             ];
         }
 
@@ -787,13 +787,21 @@ final class PublishMetricsCommand extends Command
         }
 
         // Conflict rate per field: movies with >=2 distinct value_hash / movies with observations for field.
-        $conflicts = app(ObservabilityServiceRepository::class)->observationConflictRates();
+        // It groups every observation of the catalog, so the stored result of the last hour is published until it expires.
+        $conflicts = $this->slowFigure(
+            'observation_conflict_rates',
+            (int) config('javmeta_observability.conflict_rate_ttl_seconds', 3600),
+            static fn(): array => array_map(
+                static fn(object $row): array => ['field' => (string) $row->field, 'rate' => (float) ($row->conflict_rate ?? 0)],
+                app(ObservabilityServiceRepository::class)->observationConflictRates(),
+            ),
+        );
 
         foreach ($conflicts as $row) {
             $points[] = [
                 'name' => MetricStreams::NAMES['observation_conflict_rate'],
-                'value' => (float) ($row->conflict_rate ?? 0),
-                'labels' => ['field' => (string) $row->field],
+                'value' => $row['rate'],
+                'labels' => ['field' => $row['field']],
             ];
         }
 
@@ -835,6 +843,41 @@ final class PublishMetricsCommand extends Command
     }
 
     /**
+     * A figure that moves slowly and costs a full read of a large table: the stored result is published until it is $ttl seconds
+     * old, then read again. A cache that cannot be read or written never stops the publisher; the figure is then read each run.
+     *
+     * @template T
+     * @param  callable(): T  $read
+     * @return T
+     */
+    private function slowFigure(string $name, int $ttl, callable $read): mixed
+    {
+        if ($ttl <= 0) {
+            return $read();
+        }
+
+        $key = 'javmeta:obs:slow:' . $name;
+        try {
+            $stored = Cache::get($key);
+        } catch (Throwable $exception) {
+            $stored = null;
+            Log::warning('javmeta.obs_slow_figure_cache_failed', ['figure' => $name, 'exception' => $exception::class]);
+        }
+        if ($stored !== null) {
+            return $stored;
+        }
+
+        $figure = $read();
+        try {
+            Cache::put($key, $figure, $ttl);
+        } catch (Throwable $exception) {
+            Log::warning('javmeta.obs_slow_figure_cache_failed', ['figure' => $name, 'exception' => $exception::class]);
+        }
+
+        return $figure;
+    }
+
+    /**
      * @return list<array{name: string, value: float|int, labels?: array<string, string>}>
      */
     private function catalogMetrics(): array
@@ -844,7 +887,12 @@ final class PublishMetricsCommand extends Command
             ['name' => MetricStreams::NAMES['performers_total'], 'value' => app(ObservabilityServiceRepository::class)->modelQuery(Performer::class)->whereNull('canonical_performer_id')->count()],
             [
                 'name' => MetricStreams::NAMES['observations_1d'],
-                'value' => app(ObservabilityServiceRepository::class)->tableQuery('movie_observations')->where('crawled_at', '>=', now()->subDay())->count(),
+                // A trailing day of observations: the stored count of the last ten minutes is published until it expires.
+                'value' => $this->slowFigure(
+                    'observations_1d',
+                    (int) config('javmeta_observability.observations_1d_ttl_seconds', 600),
+                    static fn(): int => app(ObservabilityServiceRepository::class)->tableQuery('movie_observations')->where('crawled_at', '>=', now()->subDay())->count(),
+                ),
             ],
         ];
     }

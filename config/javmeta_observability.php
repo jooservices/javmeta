@@ -15,6 +15,9 @@ return [
     'egress_probe_timeout_seconds' => 5,
     'egress_changes_stream' => 'xcrawler_logs',
     'record_egress_ip' => true,
+    /** Seconds a stored slow figure is published before it is read again; 0 reads it on every run. */
+    'conflict_rate_ttl_seconds' => 3600,
+    'observations_1d_ttl_seconds' => 600,
     /** Metric families published by obs:publish-metrics; each can be switched off in the settings. */
     'families' => [
         'fetch' => true,

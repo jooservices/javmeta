@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories;
 
 use App\Models\CrawlQueue;
+use App\Services\Crawl\CrawlQueueCensus;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Support\Facades\DB;
@@ -32,45 +33,23 @@ final class CrawlStatsServiceRepository extends EloquentRepository implements Re
     }
 
     /**
-     * Listing pages and detail rows of every source, counted from the queue.
+     * The whole queue counted once: one row per source, kind, claimed lane and status, with the pending rows split into ready and
+     * delayed at $now. Every queue figure the metrics need is a sum over these rows.
      *
-     * @return array<string, array{listing_discovered: int, listing_crawled: int, listing_open: int, detail_pending: int, detail_done: int}>
+     * @return list<object{source_slug: string, kind: string, claimed_lane: string|null, status: string, total: int|string, ready: int|string|null, delayed: int|string|null}>
      */
-    public function coverageCountsBySource(): array
+    public function queueCensusRows(CarbonImmutable $now): array
     {
-        $open = [CrawlQueue::STATUS_PENDING, CrawlQueue::STATUS_RETRY_PENDING, CrawlQueue::STATUS_CLAIMED];
-        $rows = DB::table('crawl_queue')
-            ->whereIn('kind', [CrawlQueue::KIND_LISTING, CrawlQueue::KIND_DETAIL])
-            ->selectRaw('source_slug, kind, status, COUNT(*) AS total')
-            ->groupBy('source_slug', 'kind', 'status')
-            ->get();
-        $counts = [];
-        foreach ($rows as $row) {
-            $source = (string) $row->source_slug;
-            $counts[$source] ??= ['listing_discovered' => 0, 'listing_crawled' => 0, 'listing_open' => 0, 'detail_pending' => 0, 'detail_done' => 0];
-            $total = (int) $row->total;
-            if ($row->kind === CrawlQueue::KIND_LISTING) {
-                $counts[$source]['listing_discovered'] += $total;
-                $counts[$source]['listing_crawled'] += $row->status === CrawlQueue::STATUS_DONE ? $total : 0;
-                $counts[$source]['listing_open'] += in_array($row->status, $open, true) ? $total : 0;
-            } else {
-                $counts[$source]['detail_pending'] += in_array($row->status, $open, true) ? $total : 0;
-                $counts[$source]['detail_done'] += $row->status === CrawlQueue::STATUS_DONE ? $total : 0;
-            }
-        }
-
-        return $counts;
-    }
-
-    /** @return array<string, int> open rows (pending, retry pending or claimed) of every kind per source */
-    public function openRowsBySource(): array
-    {
-        return array_map(intval(...), DB::table('crawl_queue')
-            ->whereIn('status', [CrawlQueue::STATUS_PENDING, CrawlQueue::STATUS_RETRY_PENDING, CrawlQueue::STATUS_CLAIMED])
-            ->selectRaw('source_slug, COUNT(*) AS total')
-            ->groupBy('source_slug')
-            ->pluck('total', 'source_slug')
-            ->all());
+        return DB::table('crawl_queue')
+            ->selectRaw(
+                'source_slug, kind, claimed_lane, status, COUNT(*) AS total, '
+                . 'SUM(CASE WHEN status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?) THEN 1 ELSE 0 END) AS ready, '
+                . 'SUM(CASE WHEN status = ? AND next_attempt_at > ? THEN 1 ELSE 0 END) AS delayed',
+                ['pending', $now, 'pending', $now],
+            )
+            ->groupBy('source_slug', 'kind', 'claimed_lane', 'status')
+            ->get()
+            ->all();
     }
 
     /** @return array<string, int> pages read successfully per source since the hour of $since, from the hourly statistics */
@@ -241,7 +220,7 @@ final class CrawlStatsServiceRepository extends EloquentRepository implements Re
         return $this->driverName() === 'pgsql' ? $moment->utc()->format('Y-m-d H:i:s.uP') : $moment;
     }
 
-    public function sampleOperationalStats(CarbonImmutable $now, bool $enabled, int $browserSlots): void
+    public function sampleOperationalStats(CarbonImmutable $now, bool $enabled, int $browserSlots, ?CrawlQueueCensus $census = null): void
     {
         if (! $enabled || ! $this->hasHourlyStatsTable() || ! $this->hasQueueTable()) {
             return;
@@ -255,12 +234,7 @@ final class CrawlStatsServiceRepository extends EloquentRepository implements Re
             'lane' => '__global__',
             'method' => '__global__',
         ];
-        $queue = DB::table('crawl_queue')->selectRaw(
-            'SUM(CASE WHEN status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?) THEN 1 ELSE 0 END) AS ready, '
-            . 'SUM(CASE WHEN status = ? AND next_attempt_at > ? THEN 1 ELSE 0 END) AS delayed, '
-            . 'SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS reserved',
-            ['pending', $now, 'pending', $now, 'claimed'],
-        )->first();
+        $queue = ($census ?? new CrawlQueueCensus($this, $now))->operationalState();
 
         $playwrightRatio = null;
         $flaresolverrRatio = null;
@@ -277,9 +251,9 @@ final class CrawlStatsServiceRepository extends EloquentRepository implements Re
         }
 
         $values = array_merge($key, [
-            'queue_ready_avg' => (float) ($queue->ready ?? 0),
-            'queue_delayed_avg' => (float) ($queue->delayed ?? 0),
-            'queue_reserved_avg' => (float) ($queue->reserved ?? 0),
+            'queue_ready_avg' => (float) $queue['ready'],
+            'queue_delayed_avg' => (float) $queue['delayed'],
+            'queue_reserved_avg' => (float) $queue['reserved'],
             'playwright_busy_ratio_avg' => $playwrightRatio,
             'flaresolverr_busy_ratio_avg' => $flaresolverrRatio,
             'queue_samples' => 1,
