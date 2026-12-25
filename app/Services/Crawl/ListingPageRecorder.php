@@ -100,7 +100,9 @@ final class ListingPageRecorder
             $created = $this->queue->enqueue($item->url, $source, $kind)->wasRecentlyCreated;
             if (in_array($kind, self::LISTING_KINDS, true)) {
                 $newListings += $created ? 1 : 0;
-                if ($created && ! $deep) {
+                if ($created && $deep) {
+                    $this->state->startDeep($source, $item->url);
+                } elseif ($created) {
                     $this->state->startShallow($source, $item->url);
                 }
 
