@@ -28,6 +28,8 @@ final class DeepListingPositionTest extends TestCase
 
     private const NEXT_PAGE = 'https://deep.test/list?page=2026';
 
+    private const NESTED = 'https://deep.test/category/1';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -57,7 +59,34 @@ final class DeepListingPositionTest extends TestCase
 
         self::assertSame('deep', $detail['pass']);
         self::assertTrue(CrawlQueue::query()->where('url', self::NEXT_PAGE)->exists());
-        self::assertTrue(app(ListingPassState::class)->chain($source->slug, self::NEXT_PAGE)['deep']);
+        self::assertTrue(app(ListingPassState::class)->carriesDeepPass($source->slug, self::NEXT_PAGE));
+    }
+
+    public function test_a_nested_listing_row_created_by_a_deep_pass_carries_the_deep_pass_and_holds_the_loop_when_it_fails(): void
+    {
+        $source = $this->source();
+        $this->donePage($source, self::SEED);
+        $page = $this->failedPage($source, self::DEEP_PAGE, true);
+
+        app(ListingPageRecorder::class)->record($page, $this->list([$this->nestedListing()]));
+
+        $nested = CrawlQueue::query()->where('url', self::NESTED)->firstOrFail();
+        self::assertSame(CrawlQueue::KIND_LISTING, $nested->kind);
+        self::assertTrue(app(ListingPassState::class)->carriesDeepPass($source->slug, self::NESTED));
+        $nested->forceFill(['status' => CrawlQueue::STATUS_FAILED, 'error_code' => CrawlErrorCode::Network->value, 'last_failed_at' => now()])->save();
+        $page->forceFill(['status' => CrawlQueue::STATUS_DONE])->save();
+
+        self::assertFalse((new CrawlQueueService())->restartListingLoopIfFinished($source->slug, CrawlQueue::KIND_LISTING, [self::SEED]));
+    }
+
+    public function test_a_nested_listing_row_created_by_a_shallow_pass_does_not_carry_a_deep_pass(): void
+    {
+        $source = $this->source();
+        $page = $this->failedPage($source, self::DEEP_PAGE, false);
+
+        app(ListingPageRecorder::class)->record($page, $this->list([$this->nestedListing()]));
+
+        self::assertFalse(app(ListingPassState::class)->carriesDeepPass($source->slug, self::NESTED));
     }
 
     public function test_the_loop_is_not_restarted_while_a_failed_deep_page_can_still_be_retried(): void
@@ -136,13 +165,19 @@ final class DeepListingPositionTest extends TestCase
         ]);
     }
 
-    private function list(): CrawlListResultDto
+    private function nestedListing(): CrawlItemResultDto
+    {
+        return new CrawlItemResultDto(url: self::NESTED, entityType: 'movie', nextCrawlType: 'listing', meta: []);
+    }
+
+    /** @param list<CrawlItemResultDto>|null $items */
+    private function list(?array $items = null): CrawlListResultDto
     {
         return new CrawlListResultDto(
             url: self::DEEP_PAGE,
             page: 2025,
             entityType: 'movie',
-            items: [new CrawlItemResultDto(url: 'https://deep.test/movie/9', entityType: 'movie', meta: [])],
+            items: $items ?? [new CrawlItemResultDto(url: 'https://deep.test/movie/9', entityType: 'movie', meta: [])],
             pagination: new CrawlPaginationDto(currentPage: 2025, lastPage: null, nextPage: 2026, nextUrl: self::NEXT_PAGE, hasNextPage: true),
         );
     }

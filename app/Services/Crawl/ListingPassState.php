@@ -54,6 +54,12 @@ final class ListingPassState
         $this->handOver($source, $url, ['deep' => false] + self::DEEP_START);
     }
 
+    /** Marks a page created by a deep pass as part of it, so a failed page still holds the loop until its retries are used up. */
+    public function startDeep(string $source, string $url): void
+    {
+        $this->handOver($source, $url, self::DEEP_START);
+    }
+
     public function forgetChain(string $source, string $url): void
     {
         Cache::forget($this->chainKey($source, $url));
