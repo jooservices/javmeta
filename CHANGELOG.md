@@ -4,6 +4,24 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [1.9.7] - 2026-12-26
+
+### Added
+
+- The OpenObserve alert rules and dashboards of `deploy/observability` are installed by the deployment and refreshed daily, so an outage reaches the owner instead of nobody. `observability:import` runs as a non-fatal deploy step and on a daily schedule in the background, gains a `--verify` mode that reports missing, disabled and unrouted rules and exits non-zero, and a `--dry-run` that contacts nothing and redacts the bot token (JOOXCR-778).
+
+### Fixed
+
+- A second import sends nothing when the installation already matches the definitions, template bodies are compared for an exact key set, and a rule whose definition omits its destination is verified against the default one (JOOXCR-778).
+
+### Changed
+
+- A test pins that a failure of one fetch method does not raise the source gap when a later method of the same chain fetched the page (JOOXCR-779).
+
+### Database migrations
+
+None. Rolling back to v1.9.6 needs no schema change.
+
 ## [1.9.6] - 2026-12-25
 
 ### Fixed
