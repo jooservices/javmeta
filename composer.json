@@ -15,7 +15,7 @@
         "ext-mbstring": "*",
         "ext-redis": "^6.3",
         "jooservices/client": "^4.6.0",
-        "jooservices/crawlerx": "^1.11.0",
+        "jooservices/crawlerx": "^1.12.0",
         "jooservices/dto": "^4.0",
         "jooservices/exceptions": "^4.0",
         "jooservices/laravel-config": "^4.0",
