@@ -104,6 +104,9 @@ final class CrawlQueueService
         }
 
         $state = app(ListingPassState::class);
+        if ($this->deepPageAwaitsRetry($state, $sourceSlug, $kind, $seedUrls)) {
+            return false;
+        }
         $seeds = $this->queueRepository()->listingRows($sourceSlug, $kind, $seedUrls);
         $waitsForInterval = $state->passFoundNothing($sourceSlug, $kind) || $seeds->contains('status', CrawlQueue::STATUS_FAILED);
         $interval = $this->freshIntervalMinutes();
@@ -203,6 +206,24 @@ final class CrawlQueueService
         }
 
         return $retried;
+    }
+
+    /**
+     * A failed page that carries a deep pass still has its retries left: a failed row is not open, so without this the loop would
+     * count the listing as finished, delete the pages read so far and start from page 1, and the deep position would be lost.
+     *
+     * @param  list<string>  $seedUrls
+     */
+    private function deepPageAwaitsRetry(ListingPassState $state, string $sourceSlug, string $kind, array $seedUrls): bool
+    {
+        $limit = max(0, (int) config('javmeta_sources.defaults.loop.failed_page_retries', 5));
+        foreach ($this->queueRepository()->failedListingPages($sourceSlug, $kind, $seedUrls, now()) as $row) {
+            if ($state->pageRetries((int) $row->id) < $limit && $state->carriesDeepPass($sourceSlug, (string) $row->url)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function reopenListingPage(CrawlQueue $row, ?string $sourceSlug = null): bool
