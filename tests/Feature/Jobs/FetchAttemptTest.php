@@ -116,6 +116,27 @@ final class FetchAttemptTest extends TestCase
         self::assertSame(500, mb_strlen(DB::table('crawl_fetch_attempts')->where('method', 'http')->value('error')));
     }
 
+    public function test_an_earlier_method_failure_does_not_raise_the_gap_when_a_later_method_fetched_the_page(): void
+    {
+        Source::factory()->create(['slug' => 'javlibrary', 'gap_seconds_default' => 10, 'gap_seconds_min' => 5, 'gap_seconds_max' => 45, 'gap_seconds_current' => 20]);
+        $row = CrawlQueue::factory()->create(['source_slug' => 'javlibrary', 'kind' => CrawlQueue::KIND_LISTING, 'status' => CrawlQueue::STATUS_CLAIMED]);
+        $result = CrawlerxFetchResult::success(new CrawlListResultDto(
+            url: $row->url,
+            page: 1,
+            entityType: 'movie',
+            items: [],
+            pagination: new CrawlPaginationDto(currentPage: 1, lastPage: 1, nextPage: null, nextUrl: null, hasNextPage: false),
+        ))->withAttempts([
+            ['method' => 'http', 'started_at' => now()->toIso8601String(), 'duration_ms' => 2, 'http_status' => 403, 'cf_mitigated' => 'challenge', 'outcome' => 'error', 'error' => 'challenge', 'error_code' => 'challenge'],
+            ['method' => 'flaresolverr', 'started_at' => now()->toIso8601String(), 'duration_ms' => 5, 'http_status' => 200, 'outcome' => 'ok', 'error' => null],
+        ]);
+        $this->app->instance(CrawlerxClient::class, new FakeCrawlerxClient($result, $result));
+
+        FetchListingJob::dispatchSync($row->id);
+
+        self::assertLessThan(20.0, (float) Source::query()->findOrFail('javlibrary')->gap_seconds_current);
+    }
+
     public function test_old_release_without_diagnostic_fields_is_ignored(): void
     {
         Source::factory()->create(['slug' => 'onejav']);
