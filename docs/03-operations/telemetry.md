@@ -90,7 +90,7 @@ environment.
 | `javmeta_movies_needs_review` | — | Movie records marked for review. |
 | `javmeta_review_flags_open` | — | Unresolved review flags. |
 | `javmeta_movies_completeness_tier` | `tier` | Movie count by completeness tier. |
-| `javmeta_observation_conflict_rate` | `field` | Fraction of observed movie fields with conflicting values. Read from the whole observation table at most once an hour (`javmeta_observability.conflict_rate_ttl_seconds`); the value published in between is the stored one, so it can be up to an hour old. |
+| `javmeta_observation_conflict_rate` | `field` | Fraction of observed movie fields with conflicting values. Read from the whole observation table at most once an hour (`javmeta_observability.conflict_rate_ttl_seconds`); the value published in between is the stored one, so by default it can be up to an hour old; a longer configured TTL makes it older, and a TTL of 0 or a cache failure reads the table on every run. |
 | `javmeta_crawl_run_pages_fetched_1h` | `source_slug` | Pages fetched in the previous hour by source. |
 | `javmeta_crawl_run_movies_new_1h` | `source_slug` | New movies in the previous hour by source. |
 | `javmeta_crawl_run_movies_updated_1h` | `source_slug` | Updated movies in the previous hour by source. |
@@ -100,7 +100,7 @@ environment.
 | `javmeta_crawl_run_browser_fetches_1h` | `source_slug` | Browser fetches in the previous hour by source. |
 | `javmeta_movies_total` | — | Movie records in the catalogue. |
 | `javmeta_performers_total` | — | Performer records in the catalogue. |
-| `javmeta_observations_1d` | — | Movie observations from the previous day. Counted at most every ten minutes (`javmeta_observability.observations_1d_ttl_seconds`), so it can be up to ten minutes old. |
+| `javmeta_observations_1d` | — | Movie observations from the previous day. Counted at most every ten minutes (`javmeta_observability.observations_1d_ttl_seconds`), so by default it can be up to ten minutes old; a longer configured TTL makes it older, and a TTL of 0 or a cache failure reads the table on every run. |
 | `javmeta_failed_jobs` | — | Failed queue jobs. |
 | `javmeta_failed_jobs_1h` | — | Queue jobs that failed in the previous hour. |
 | `javmeta_report_sent_total` | `result` | Cumulative periodic-report sends (`sent` or `failed`) since the shared-cache counter was created. |
@@ -525,4 +525,4 @@ Every `crawl_fetch` log record carries `request_id` (one per fetch, shared by it
 
 ## Reads of the large tables
 
-One `obs:publish-metrics` run reads the `crawl_queue` table once (`CrawlQueueCensus`: a single grouping by source, kind, claimed lane and status). The queue depth per status and per lane and kind, the per-source coverage and open rows, and the ready, delayed and reserved averages of the hourly statistics are all sums over that one result, so they are as fresh as the run. `javmeta_observation_conflict_rate` and `javmeta_observations_1d` are the two figures that read all of `movie_observations`; both are stored for the age named above and published from the store until it expires. Set an age to 0 to read on every run.
+One `obs:publish-metrics` run takes the census figures from a single read of the `crawl_queue` table (`CrawlQueueCensus`: a single grouping by source, kind, claimed lane and status); the run still makes separate `crawl_queue` queries for the `queue` family (priority depth, claimed age, average attempts, retry-pending rows, recent failures, oldest-due rows) and one more read for the `workers` family. The queue depth per status and per lane and kind, the per-source coverage and open rows, and the ready, delayed and reserved averages of the hourly statistics are all sums over the census result, so they are as fresh as the run. `javmeta_observation_conflict_rate` and `javmeta_observations_1d` are the two figures that read all of `movie_observations`; both are stored for the age named above and published from the store until it expires. Set an age to 0 to read on every run.
