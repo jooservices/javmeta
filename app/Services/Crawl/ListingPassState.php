@@ -34,6 +34,14 @@ final class ListingPassState
         return $state;
     }
 
+    /** True when a deep pass handed its progress to this page and the page has not been read since. */
+    public function carriesDeepPass(string $source, string $url): bool
+    {
+        $state = Cache::get($this->chainKey($source, $url));
+
+        return is_array($state) && ($state['deep'] ?? false) === true;
+    }
+
     /** @param Chain $chain */
     public function handOver(string $source, string $url, array $chain): void
     {
@@ -44,6 +52,12 @@ final class ListingPassState
     public function startShallow(string $source, string $url): void
     {
         $this->handOver($source, $url, ['deep' => false] + self::DEEP_START);
+    }
+
+    /** Marks a page created by a deep pass as part of it, so a failed page still holds the loop until its retries are used up. */
+    public function startDeep(string $source, string $url): void
+    {
+        $this->handOver($source, $url, self::DEEP_START);
     }
 
     public function forgetChain(string $source, string $url): void
