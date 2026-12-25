@@ -61,8 +61,8 @@ final class NotificationRegistry
             'backup.manifest_missing' => self::item('Thiếu manifest sao lưu', 'Gửi khi không có manifest sao lưu thành công.', 'telegram', '{level_marker} [XCrawler][{level}] Backup manifest is missing', 'No successful database backup manifest is available.' . $footer, true, 'critical', $meta + ['level' => 'CRITICAL', 'level_marker' => '🔴']),
             'backup.stale' => self::item('Bản sao lưu đã quá hạn', 'Gửi khi bản sao lưu mới nhất vượt giới hạn tuổi.', 'telegram', '{level_marker} [XCrawler][{level}] Database backup is stale', 'The last successful database backup is older than the configured freshness limit ({threshold_seconds} seconds). Current age: {backup_age_seconds} seconds.' . $footer, true, 'warning', $meta + ['level' => 'WARNING', 'level_marker' => '🟠', 'threshold_seconds' => 93600, 'backup_age_seconds' => 100000]),
             'backup.recovered' => self::item('Bản sao lưu đã phục hồi', 'Gửi khi bản sao lưu mới nhất đã trong giới hạn tuổi.', 'telegram', '{level_marker} [XCrawler][{level}] Database backup recovered', 'The last successful database backup is fresh again. Current age: {backup_age_seconds} seconds.' . $footer, true, 'info', $meta + ['level' => 'RESOLVED', 'level_marker' => '🟢', 'backup_age_seconds' => 3600]),
-            'openobserve.telegram_warning' => self::item('OpenObserve Telegram warning', 'Mẫu văn bản warning do OpenObserve gửi qua Telegram.', 'openobserve', '[XCrawler][WARNING] {alert_name}', 'Triggered for {stream_name}. {rows}', true, 'warning', ['alert_name' => 'javmeta_source_failure_rate', 'stream_name' => 'javmeta_crawl_run_failures_1h', 'rows' => 'source_slug=javbus value=21']),
-            'openobserve.telegram_critical' => self::item('OpenObserve Telegram critical', 'Mẫu văn bản critical do OpenObserve gửi qua Telegram.', 'openobserve', '[XCrawler][CRITICAL] {alert_name}', 'Triggered for {stream_name}. {rows}', true, 'critical', ['alert_name' => 'javmeta_crawl_dispatch_critical', 'stream_name' => 'javmeta_crawl_dispatch_stale', 'rows' => 'value=1']),
+            'openobserve.telegram_warning' => self::openObserveTelegramWarning(),
+            'openobserve.telegram_critical' => self::openObserveTelegramCritical(),
             'deploy.success' => self::item('Triển khai thành công', 'Được dùng khi triển khai hoàn tất trên các node.', 'telegram', '🚀 [XCrawler][INFO] Deployed {commit} to {node_count} nodes', "Movies/hour   before {speed_before} → after {speed_after} ({measurement_window})\nNodes         {nodes}" . $footer, false, 'info', $meta + ['commit' => 'b0a5b04', 'node_count' => 3, 'speed_before' => '5,036', 'speed_after' => '5,567', 'measurement_window' => '15 min', 'nodes' => 'xcrawler · worker-1 · worker-2']),
             'deploy.rolled_back' => self::item('Đã hoàn tác triển khai', 'Được dùng khi triển khai bị hoàn tác.', 'telegram', '{level_marker} [XCrawler][{level}] Deployment rolled back', 'Deployment {commit} was rolled back on {nodes}. Reason: {reason}.' . $footer, false, 'critical', $meta + ['level' => 'CRITICAL', 'level_marker' => '🔴', 'commit' => 'b0a5b04', 'nodes' => 'xcrawler · worker-1', 'reason' => 'readiness check failed']),
             'node.joined' => self::item('Node mới tham gia', 'Được dùng khi một node mới bắt đầu gửi heartbeat.', 'telegram', '🔵 [XCrawler][INFO] Node {node} joined', 'The node reported its first healthy heartbeat at {joined_at}.' . $footer, false, 'info', $meta + ['node' => 'worker-3', 'joined_at' => 'Nov 2, 17:40']),
@@ -143,6 +143,60 @@ final class NotificationRegistry
         }
 
         return $samples;
+    }
+
+    /** @return array<string, mixed> */
+    private static function openObserveTelegramWarning(): array
+    {
+        return self::openObserveTelegramItem('warning', [
+            'alert_level' => 'warning',
+            'alert_name' => 'javmeta_source_failure_rate',
+            'alert_status' => 'firing',
+            'stream_name' => 'javmeta_crawl_run_failures_1h',
+            'alert_description' => 'A source recorded more than 20 crawl failures in the previous hour.',
+            'alert_operator' => '>',
+            'alert_threshold' => 0,
+            'alert_agg_value' => 21,
+            'alert_trigger_time_str' => '2026-12-26T02:55:00Z',
+        ]);
+    }
+
+    /** @return array<string, mixed> */
+    private static function openObserveTelegramCritical(): array
+    {
+        return self::openObserveTelegramItem('critical', [
+            'alert_level' => 'critical',
+            'alert_name' => 'javmeta_crawl_dispatch_critical',
+            'alert_status' => 'firing',
+            'stream_name' => 'javmeta_crawl_dispatch_stale',
+            'alert_description' => 'Due crawl work has not been dispatched within the critical threshold.',
+            'alert_operator' => '>',
+            'alert_threshold' => 0,
+            'alert_agg_value' => 1,
+            'alert_trigger_time_str' => '2026-12-26T02:55:00Z',
+        ]);
+    }
+
+    /** @param array<string, string|int|float|bool> $samples
+     *  @return array<string, mixed>
+     */
+    private static function openObserveTelegramItem(string $severity, array $samples): array
+    {
+        $prefix = $severity === 'critical' ? '[XCrawler][CRITICAL]' : '[XCrawler][WARNING]';
+
+        return self::item(
+            'OpenObserve Telegram ' . $severity,
+            sprintf('Mẫu văn bản %s do OpenObserve gửi qua Telegram.', $severity),
+            'openobserve',
+            $prefix . ' {alert_name}',
+            "Stream: {stream_name}\n"
+            . "Value: {alert_agg_value} ({alert_operator} {alert_threshold})\n"
+            . "Time: {alert_trigger_time_str}\n"
+            . '{alert_description}',
+            true,
+            $severity,
+            $samples,
+        );
     }
 
     /** @param array<string, string|int|float|bool> $samples

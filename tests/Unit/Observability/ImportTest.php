@@ -9,6 +9,8 @@ use JOOservices\Client\Testing\TestResponse;
 use JOOservices\Client\Testing\TestResponseSequence;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use App\Services\Notifications\NotificationTemplateService;
+use App\Services\Observability\ObservabilityImporter;
+use RuntimeException;
 use Tests\TestCase;
 
 final class ImportTest extends TestCase
@@ -112,7 +114,7 @@ final class ImportTest extends TestCase
         app(NotificationTemplateService::class)->save(
             'openobserve.telegram_warning',
             '[XCrawler][WARNING] {alert_name}',
-            'Custom message for {stream_name}: {rows}',
+            'Custom message for {stream_name}: {alert_agg_value} ({alert_operator} {alert_threshold})',
             true,
             'warning',
             null,
@@ -156,19 +158,27 @@ final class ImportTest extends TestCase
         self::assertSame('javmeta_telegram', $destination['template']);
         $criticalDestination = $this->requestBody('POST', '/api/javmeta_it/alerts/destinations', 'javmeta_telegram_critical');
         self::assertSame('javmeta_telegram_critical', $criticalDestination['template']);
+        $expectedBody = "Stream: {stream_name}\n"
+            . "Value: {alert_agg_value} ({alert_operator} {alert_threshold})\n"
+            . "Time: {alert_trigger_time_str}\n"
+            . '{alert_description}';
         $template = $this->requestBody('POST', '/api/javmeta_it/alerts/templates');
         $templateMessage = json_decode($template['body'], true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame("[XCrawler][WARNING] {{.alert_name}}\nTriggered for {{.stream_name}}. {{.rows}}", $templateMessage['text']);
+        self::assertSame("[XCrawler][WARNING] {alert_name}\n" . $expectedBody, $templateMessage['text']);
         $criticalTemplate = $this->requestBody('POST', '/api/javmeta_it/alerts/templates', 'javmeta_telegram_critical');
         $criticalTemplateMessage = json_decode($criticalTemplate['body'], true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame("[XCrawler][CRITICAL] {{.alert_name}}\nTriggered for {{.stream_name}}. {{.rows}}", $criticalTemplateMessage['text']);
+        self::assertSame("[XCrawler][CRITICAL] {alert_name}\n" . $expectedBody, $criticalTemplateMessage['text']);
         $updatedTemplate = collect(ClientBuilder::recorded())->first(
             static fn($record): bool => $record->request->getMethod() === 'PUT'
                 && $record->request->getUri()->getPath() === '/api/javmeta_it/alerts/templates/javmeta_telegram',
         );
         self::assertNotNull($updatedTemplate);
         $updatedMessage = json_decode((string) $updatedTemplate->request->getBody(), true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame("[XCrawler][WARNING] {{.alert_name}}\nCustom message for {{.stream_name}}: {{.rows}}", json_decode($updatedMessage['body'], true, 512, JSON_THROW_ON_ERROR)['text']);
+        self::assertSame(
+            "[XCrawler][WARNING] {alert_name}\n"
+            . 'Custom message for {stream_name}: {alert_agg_value} ({alert_operator} {alert_threshold})',
+            json_decode($updatedMessage['body'], true, 512, JSON_THROW_ON_ERROR)['text'],
+        );
         $criticalAlert = $this->requestBody('POST', '/api/v2/javmeta_it/alerts', 'javmeta_crawl_dispatch_critical');
         self::assertSame(['javmeta_telegram_critical'], $criticalAlert['destinations']);
 
@@ -456,5 +466,101 @@ final class ImportTest extends TestCase
             'javmeta_alerts.telegram.api_base' => 'https://api.telegram.org',
         ]);
         ClientBuilder::fake();
+    }
+
+    public function test_openobserve_telegram_payloads_keep_single_brace_supported_placeholders_without_double_braces(): void
+    {
+        $this->configureImporter();
+        $this->respond('GET', '/api/javmeta_it/alerts/templates', [[]]);
+        $this->respond('GET', '/api/javmeta_it/alerts/destinations', [[]]);
+        $this->respond('GET', '/api/javmeta_it/dashboards', [['dashboards' => []]]);
+        $this->respond('GET', '/api/v2/javmeta_it/alerts', [['list' => []]]);
+        $this->respond('POST', '/api/javmeta_it/alerts/templates', [[], []]);
+        $this->respond('POST', '/api/javmeta_it/alerts/destinations', [[], []]);
+        $this->respond('POST', '/api/javmeta_it/dashboards', array_fill(0, count($this->committedDashboards()), []));
+        $this->respond('POST', '/api/v2/javmeta_it/alerts', array_fill(0, $this->committedAlertCount(), []));
+
+        $this->artisan('observability:import')->assertSuccessful();
+
+        $expectedBody = "Stream: {stream_name}\n"
+            . "Value: {alert_agg_value} ({alert_operator} {alert_threshold})\n"
+            . "Time: {alert_trigger_time_str}\n"
+            . '{alert_description}';
+
+        $warningTemplate = $this->requestBody('POST', '/api/javmeta_it/alerts/templates', 'javmeta_telegram');
+        $warningPayload = json_decode($warningTemplate['body'], true, 512, JSON_THROW_ON_ERROR);
+        self::assertStringNotContainsString('{{', $warningPayload['text']);
+        self::assertStringNotContainsString('}}', $warningPayload['text']);
+        self::assertSame("[XCrawler][WARNING] {alert_name}\n" . $expectedBody, $warningPayload['text']);
+
+        $criticalTemplate = $this->requestBody('POST', '/api/javmeta_it/alerts/templates', 'javmeta_telegram_critical');
+        $criticalPayload = json_decode($criticalTemplate['body'], true, 512, JSON_THROW_ON_ERROR);
+        self::assertStringNotContainsString('{{', $criticalPayload['text']);
+        self::assertStringNotContainsString('}}', $criticalPayload['text']);
+        self::assertSame("[XCrawler][CRITICAL] {alert_name}\n" . $expectedBody, $criticalPayload['text']);
+
+        foreach ([$warningPayload['text'], $criticalPayload['text']] as $text) {
+            preg_match_all('/\{([^{}]+)\}/', $text, $matches);
+            self::assertNotEmpty($matches[1]);
+            foreach ($matches[1] as $placeholder) {
+                self::assertContains($placeholder, ObservabilityImporter::SUPPORTED_TEMPLATE_PLACEHOLDERS);
+            }
+        }
+    }
+
+    public function test_building_a_telegram_template_rejects_unsupported_double_brace_and_malformed_placeholders(): void
+    {
+        $importer = new ObservabilityImporter();
+
+        self::assertSame(
+            [
+                'alert_level',
+                'alert_name',
+                'alert_status',
+                'stream_name',
+                'alert_description',
+                'alert_operator',
+                'alert_threshold',
+                'alert_agg_value',
+                'alert_trigger_time_str',
+            ],
+            ObservabilityImporter::SUPPORTED_TEMPLATE_PLACEHOLDERS,
+        );
+
+        $cases = [
+            'unknown single-brace placeholder' => [
+                "[XCrawler][WARNING] {alert_name}\nTriggered for {stream_name}. {rows}",
+                'rows',
+            ],
+            'another unknown single-brace placeholder' => [
+                "[XCrawler][WARNING] {alert_name}\nCustom {source_slug}",
+                'source_slug',
+            ],
+            'Go-style double-brace placeholder' => [
+                "[XCrawler][WARNING] {{.alert_name}}\nStream: {stream_name}",
+                '{{.alert_name}}',
+            ],
+            'double-brace placeholder without dot' => [
+                "[XCrawler][WARNING] {{alert_name}}\nStream: {stream_name}",
+                '{{alert_name}}',
+            ],
+            'unclosed brace' => [
+                "[XCrawler][WARNING] {alert_name}\nBroken {stream_name",
+                'braces',
+            ],
+            'empty braces' => [
+                "[XCrawler][WARNING] {alert_name}\nBroken {}",
+                'braces',
+            ],
+        ];
+
+        foreach ($cases as $label => [$text, $expectedMessageFragment]) {
+            try {
+                $importer->buildTelegramTemplate('javmeta_telegram', 'WARNING', 'unit-test-chat', $text);
+                self::fail("Expected RuntimeException for {$label}.");
+            } catch (RuntimeException $error) {
+                self::assertStringContainsString($expectedMessageFragment, $error->getMessage(), $label);
+            }
+        }
     }
 }
