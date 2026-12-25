@@ -4,6 +4,20 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [1.9.8] - 2026-12-26
+
+### Fixed
+
+- The Telegram alert text now uses the placeholder syntax OpenObserve substitutes, so a message names the rule, the stream and the measured value instead of printing the placeholders; a template using a name OpenObserve does not provide is refused before it can be installed (JOOXCR-781).
+
+### Changed
+
+- CrawlerX 1.12.0: a JAVLibrary listing page that rendered with no videos is a listing with zero items instead of a retried browser fetch, which stopped about 230 FlareSolverr fetches a day being spent on 41 performer pages that are valid and empty (JOOXCR-780).
+
+### Database migrations
+
+None. Rolling back to v1.9.7 needs no schema change.
+
 ## [1.9.7] - 2026-12-26
 
 ### Added
