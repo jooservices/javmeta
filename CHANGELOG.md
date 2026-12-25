@@ -4,6 +4,12 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [Unreleased]
+
+### Changed
+
+- The avwiki listing is read 100 posts per page (the WordPress REST maximum) instead of 20: the seed URL carries `per_page=100` and every next page of a chain inherits the page size of the row it follows, so a new chain fetches five times fewer listing requests. A chain already queued with `per_page=20` keeps its own page size until it ends (JOOXCR-776).
+
 ## [1.9.4] - 2026-12-25
 
 ### Fixed
