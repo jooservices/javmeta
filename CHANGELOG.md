@@ -4,6 +4,21 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [1.9.5] - 2026-12-25
+
+### Fixed
+
+- Every cache call of the catalogue cache is guarded on its own, so a failing cache store no longer fails the answer; a refresh fences older builds with a generation, publishes its answer under one short lock, fails when the cache refuses the answer, and the read-model marker is verified gone before a rebuild (JOOXCR-773).
+- A listing page that shows only skipped codeless cards counts as progress and no longer exhausts the shallow known-page budget (JOOXCR-773).
+
+### Changed
+
+- The metric publisher reads the big tables less often: queue counts come from one census, and the events of the last one and five minutes are counted through a new index on `crawl_events.created_at` (JOOXCR-764).
+
+### Database migrations
+
+One migration: `2026_12_24_000001_add_crawl_events_created_at_index` creates the index `crawl_events_created_at_idx` with `CREATE INDEX CONCURRENTLY` (no table lock, no data change). Rolling back drops the index.
+
 ## [1.9.4] - 2026-12-25
 
 ### Fixed

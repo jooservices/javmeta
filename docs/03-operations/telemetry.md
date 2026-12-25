@@ -55,7 +55,7 @@ environment.
 | `javmeta_feed_stop_reason_1m` | `queue`, `lane`, `reason` | Number of runs stopped at each queue gate in the previous minute. |
 | `javmeta_feed_run_ms` | — | Average feed-pool run duration in milliseconds for the previous minute. |
 | `javmeta_feed_claim_rows_examined_1m` | — | Rows found by claim selection or a source-gate check in the previous minute (up to one per `claimNext` call); it does not estimate database engine scans. |
-| `javmeta_crawl_events_5m` | `kind` | Crawl events created in the previous five minutes. |
+| `javmeta_crawl_events_5m` | `kind` | Crawl events created in the previous five minutes. Served by the `crawl_events_created_at_idx` index. |
 | `javmeta_fetch_method_attempts` | `source`, `method`, `outcome` | Fetch method attempts completed and recorded in the previous minute. |
 | `javmeta_fetch_duration_ms` | `source`, `method`, `quantile` (`p50`, `p95`) | Duration of the fetch attempts recorded in the previous minute, skipped attempts excluded. |
 | `javmeta_fetch_failures_1m` | `source`, `class` (`blocked`, `http_403`, `challenge`, `ssrf`) | Failed attempts of the previous minute by failure class. |
@@ -90,7 +90,7 @@ environment.
 | `javmeta_movies_needs_review` | — | Movie records marked for review. |
 | `javmeta_review_flags_open` | — | Unresolved review flags. |
 | `javmeta_movies_completeness_tier` | `tier` | Movie count by completeness tier. |
-| `javmeta_observation_conflict_rate` | `field` | Fraction of observed movie fields with conflicting values. |
+| `javmeta_observation_conflict_rate` | `field` | Fraction of observed movie fields with conflicting values. Read from the whole observation table at most once an hour (`javmeta_observability.conflict_rate_ttl_seconds`); the value published in between is the stored one, so it can be up to an hour old. |
 | `javmeta_crawl_run_pages_fetched_1h` | `source_slug` | Pages fetched in the previous hour by source. |
 | `javmeta_crawl_run_movies_new_1h` | `source_slug` | New movies in the previous hour by source. |
 | `javmeta_crawl_run_movies_updated_1h` | `source_slug` | Updated movies in the previous hour by source. |
@@ -100,7 +100,7 @@ environment.
 | `javmeta_crawl_run_browser_fetches_1h` | `source_slug` | Browser fetches in the previous hour by source. |
 | `javmeta_movies_total` | — | Movie records in the catalogue. |
 | `javmeta_performers_total` | — | Performer records in the catalogue. |
-| `javmeta_observations_1d` | — | Movie observations from the previous day. |
+| `javmeta_observations_1d` | — | Movie observations from the previous day. Counted at most every ten minutes (`javmeta_observability.observations_1d_ttl_seconds`), so it can be up to ten minutes old. |
 | `javmeta_failed_jobs` | — | Failed queue jobs. |
 | `javmeta_failed_jobs_1h` | — | Queue jobs that failed in the previous hour. |
 | `javmeta_report_sent_total` | `result` | Cumulative periodic-report sends (`sent` or `failed`) since the shared-cache counter was created. |
@@ -522,3 +522,7 @@ successful browser-host probe. No fetch attempt is delayed when a probe fails.
 `obs:publish-metrics` groups its streams into families that can each be switched off in the settings (group Giám sát / observability): `fetch`, `queue`, `workers`, `politeness`, `feed`, `host`, `quality` and `browser`. A switched-off family publishes nothing.
 
 Every `crawl_fetch` log record carries `request_id` (one per fetch, shared by its attempts), `source_slug`, `kind`, `lane`, `node`, `attempt` (number of attempts), `method`, `duration_ms`, `outcome` (`ok` or `error`), `error_code` and `queue_row_id`. Page bodies are never logged and addresses are sanitized.
+
+## Reads of the large tables
+
+One `obs:publish-metrics` run reads the `crawl_queue` table once (`CrawlQueueCensus`: a single grouping by source, kind, claimed lane and status). The queue depth per status and per lane and kind, the per-source coverage and open rows, and the ready, delayed and reserved averages of the hourly statistics are all sums over that one result, so they are as fresh as the run. `javmeta_observation_conflict_rate` and `javmeta_observations_1d` are the two figures that read all of `movie_observations`; both are stored for the age named above and published from the store until it expires. Set an age to 0 to read on every run.
