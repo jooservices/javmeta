@@ -37,6 +37,7 @@ use App\Services\Crawl\SourceThrottle;
 use App\Services\Crawl\SourceCircuitBreaker;
 use App\Services\Health\CrawlDispatchHeartbeat;
 use App\Services\Observability\FleetMetrics;
+use App\Services\Observability\SourceDrainMetrics;
 use App\Services\Search\ElasticsearchHttpClient;
 use App\Services\Search\ElasticsearchRequestHealth;
 use App\Services\Health\SourceScheduleFreshness;
@@ -112,6 +113,7 @@ final class PublishMetricsCommand extends Command
             MetricFamilies::when('queue', fn(): array => array_merge(
                 $this->queueMetrics($census),
                 $this->coverageMetrics($census),
+                app(SourceDrainMetrics::class)->points($census),
                 $this->crawlDispatchMetrics($dispatchHeartbeat),
                 $this->crawlEventMetrics(),
                 $fleet->queue($census),
