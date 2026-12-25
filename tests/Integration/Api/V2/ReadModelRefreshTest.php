@@ -109,6 +109,92 @@ final class ReadModelRefreshTest extends PostgresApiTestCase
         }
     }
 
+    public function test_a_locked_reader_causes_bounded_swap_failure_without_blocking_other_readers_or_replacing_the_previous_table(): void
+    {
+        config(['database.connections.pgsql_holder' => config('database.connections.pgsql'), 'database.connections.pgsql_observer' => config('database.connections.pgsql')]);
+        $holder = DB::connection('pgsql_holder');
+        $observer = DB::connection('pgsql_observer');
+        $observer->statement("SET statement_timeout = '2500ms'");
+
+        $tables = ['rm_performers', 'rm_movies', 'rm_perf_attr'];
+        $previousFiles = array_combine($tables, array_map(fn(string $table): int => $this->file($table), $tables));
+        foreach ($tables as $table) {
+            DB::table('rm_refresh')->updateOrInsert(['name' => $table], ['refreshed_at' => '2020-01-01', 'row_count' => 17, 'duration_ms' => 23]);
+        }
+        $previousMarks = DB::table('rm_refresh')->whereIn('name', $tables)->get(['name', 'row_count', 'duration_ms'])->keyBy('name');
+        \Illuminate\Support\Facades\Cache::put('api-v2:read-models:built-from', 'previous-marker', 21_600);
+
+        $holder->beginTransaction();
+        $holderPid = (int) $holder->selectOne('SELECT pg_backend_pid() AS pid')->pid;
+        $holder->table('rm_movies')->limit(1)->get(['id']);
+
+        $pipes = [];
+        $process = proc_open(
+            [PHP_BINARY, 'artisan', 'xcrawler:read-models:refresh', '--force'],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            base_path(),
+        );
+        self::assertIsResource($process);
+        $started = hrtime(true);
+
+        try {
+            $deadline = microtime(true) + 5;
+            $waiting = false;
+            while (microtime(true) < $deadline) {
+                $waiting = (bool) $observer->selectOne(
+                    "SELECT 1 FROM pg_stat_activity WHERE pid <> ? AND datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'DROP TABLE rm_movies%' LIMIT 1",
+                    [$holderPid],
+                );
+                if ($waiting) {
+                    break;
+                }
+                usleep(20_000);
+            }
+            self::assertTrue($waiting, 'The refresh must reach the locked table swap.');
+
+            $readStarted = hrtime(true);
+            $readerResult = $observer->selectOne('SELECT count(*) AS total FROM rm_movies');
+            $readerMilliseconds = (hrtime(true) - $readStarted) / 1_000_000;
+            self::assertNotNull($readerResult);
+            self::assertLessThanOrEqual(2_200, $readerMilliseconds, 'A new reader must be released by the swap lock timeout.');
+
+            $stdout = stream_get_contents($pipes[1]);
+            $stderr = stream_get_contents($pipes[2]);
+            $exitCode = proc_close($process);
+            $process = null;
+            $holder->commit();
+            $elapsedMilliseconds = (hrtime(true) - $started) / 1_000_000;
+
+            self::assertSame(1, $exitCode, trim((string) $stdout . (string) $stderr));
+            self::assertStringContainsString('after 5 attempts', (string) $stdout . (string) $stderr);
+            self::assertStringContainsString('lock timeout', strtolower((string) $stdout . (string) $stderr));
+            self::assertGreaterThanOrEqual(9_000, $elapsedMilliseconds);
+            self::assertLessThan(20_000, $elapsedMilliseconds);
+            foreach ($tables as $table) {
+                self::assertSame($previousFiles[$table], $this->file($table), $table . ' must keep its previous relation after the failed set swap.');
+                $mark = DB::table('rm_refresh')->where('name', $table)->first(['row_count', 'duration_ms']);
+                self::assertSame($previousMarks[$table]->row_count, $mark->row_count);
+                self::assertSame($previousMarks[$table]->duration_ms, $mark->duration_ms);
+            }
+            self::assertSame('previous-marker', \Illuminate\Support\Facades\Cache::get('api-v2:read-models:built-from'));
+            self::assertSame([], DB::select("SELECT 1 FROM pg_class WHERE relname LIKE 'rm\\_%\\_new%'"));
+        } finally {
+            if ($process !== null) {
+                proc_terminate($process);
+                proc_close($process);
+            }
+            foreach ($pipes as $pipe) {
+                if (is_resource($pipe)) {
+                    fclose($pipe);
+                }
+            }
+            if ($holder->transactionLevel() > 0) {
+                $holder->rollBack();
+            }
+        }
+    }
+
     private function file(string $table): int
     {
         return (int) DB::scalar('SELECT pg_relation_filenode(?::regclass)', [$table]);
