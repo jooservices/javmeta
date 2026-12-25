@@ -8,7 +8,7 @@ Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
 ### Fixed
 
-- A failed deep listing page no longer ends the deep chain: the listing loop is not restarted from page 1 while a failed deep page still has retries left, so the deep position survives a transient site error (JOOXCR-776). Trade-off: a deep page that never recovers holds the loop for up to about 8 days of retries.
+- A failed deep listing page no longer ends the deep chain: the listing loop is not restarted from page 1 while a failed deep page still has retries left, so the deep position survives a transient site error (JOOXCR-776). Trade-off: a deep page that never recovers holds the loop for about 8 days of retries at the default settings (failed_page_retry_hours 6, doubling, 5 retries: 6 + 12 + 24 + 48 + 96 = 186 hours of waiting); a longer configured retry setting and queue delays make it longer.
 
 ### Added
 
