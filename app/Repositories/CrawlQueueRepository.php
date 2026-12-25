@@ -506,7 +506,7 @@ final class CrawlQueueRepository extends BusinessQueryRepository
             ->where('error_code', '!=', CrawlErrorCode::SsrfBlocked->value)
             ->where('last_failed_at', '<=', $failedBefore)
             ->orderBy('id')
-            ->get(['id', 'last_failed_at', 'status']);
+            ->get(['id', 'url', 'last_failed_at', 'status']);
 
         return $rows;
     }

@@ -34,6 +34,14 @@ final class ListingPassState
         return $state;
     }
 
+    /** True when a deep pass handed its progress to this page and the page has not been read since. */
+    public function carriesDeepPass(string $source, string $url): bool
+    {
+        $state = Cache::get($this->chainKey($source, $url));
+
+        return is_array($state) && ($state['deep'] ?? false) === true;
+    }
+
     /** @param Chain $chain */
     public function handOver(string $source, string $url, array $chain): void
     {
