@@ -8,6 +8,7 @@ use App\Services\Api\V2\Catalogue\ReadModelRefresh;
 use App\Services\Api\V2\Discovery\ReadCache;
 use Illuminate\Support\Facades\Cache;
 use Tests\Support\Api\V2\FakeReadModelDatabase;
+use Tests\Support\Api\V2\FlakyCacheStore;
 use Tests\Support\Api\V2\ReadModelRows;
 
 /** xcrawler:read-models:refresh: reports a refusal cleanly (SQLite, busy lock) and prints the rows of every rebuilt table. */
@@ -101,6 +102,36 @@ final class RefreshReadModelsCommandTest extends V2TestCase
             $this->catalogue(null);
             $this->artisan('xcrawler:read-models:refresh')->expectsOutput('rm_movies: 0 rows')->assertSuccessful();
         }
+    }
+
+    public function test_a_forced_rebuild_that_fails_in_the_warming_is_retried_by_the_next_ordinary_run(): void
+    {
+        $store = FlakyCacheStore::install();
+        $this->catalogue(10);
+        $this->artisan('xcrawler:read-models:refresh')->assertSuccessful();
+
+        $this->catalogue(10);
+        $store->fail('put', 'api-v2:facets:movies', 'refuse');
+        $this->artisan('xcrawler:read-models:refresh', ['--force' => true])->assertFailed();
+
+        $store->heal();
+        $this->catalogue(10);
+        $this->artisan('xcrawler:read-models:refresh')->expectsOutput('rm_movies: 0 rows')->assertSuccessful();
+    }
+
+    public function test_a_forced_rebuild_is_refused_while_the_old_marker_cannot_be_removed(): void
+    {
+        $store = FlakyCacheStore::install();
+        $this->catalogue(10);
+        $this->artisan('xcrawler:read-models:refresh')->assertSuccessful();
+
+        $database = $this->catalogue(10);
+        $store->fail('forget', 'read-models:built-from', 'refuse');
+        $this->artisan('xcrawler:read-models:refresh', ['--force' => true])
+            ->expectsOutput('The read-model marker could not be removed; nothing was rebuilt.')
+            ->assertFailed();
+
+        self::assertSame([], $database->statements(), 'No table is touched while a stale marker would survive a failed rebuild.');
     }
 
     private function catalogue(?int $writes): FakeReadModelDatabase

@@ -7,6 +7,7 @@ namespace App\Services\Api\V2\Catalogue;
 use App\Repositories\ReadModels\ReadModelInputs;
 use App\Repositories\ReadModels\ReadModelRefresher;
 use Illuminate\Support\Facades\Cache;
+use RuntimeException;
 
 /** Keeps the search tables and the cached answers built from them current, and does nothing while the catalogue stands still. */
 final class ReadModelRefresh
@@ -32,6 +33,15 @@ final class ReadModelRefresh
             $this->refresher->confirm();
 
             return null;
+        }
+
+        // Forgotten while the rebuild runs: a failure of it or of the warming then leaves no marker that skips the retry.
+        Cache::forget(self::BUILT_FROM);
+
+        // forget() answers false for a marker that was never there as well as for one that could not be deleted: only a marker
+        // that is still readable is a failure, and then nothing is rebuilt.
+        if (Cache::get(self::BUILT_FROM) !== null) {
+            throw new RuntimeException('The read-model marker could not be removed; nothing was rebuilt.');
         }
 
         $rows = $this->refresher->refresh();
