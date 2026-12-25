@@ -6,6 +6,7 @@ namespace App\Console\Commands\Observability;
 
 use App\Observability\Sentry\SentryContext;
 use Illuminate\Console\Command;
+use Sentry\Severity;
 use Sentry\State\HubInterface;
 use Sentry\State\Scope;
 
@@ -27,7 +28,7 @@ final class SentryTestCommand extends Command
         $hub->withScope(function (Scope $scope) use ($hub, &$eventId): void {
             SentryContext::applyToScope($scope);
             $scope->setTag('test_event', 'true');
-            $eventId = $hub->captureMessage('Javmeta Sentry integration test event');
+            $eventId = $hub->captureMessage('Javmeta Sentry integration test event', Severity::info());
         });
 
         if ($eventId === null) {

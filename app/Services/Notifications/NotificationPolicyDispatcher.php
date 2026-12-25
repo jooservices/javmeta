@@ -126,6 +126,25 @@ final class NotificationPolicyDispatcher
         }
     }
 
+    /**
+     * Counts a delivery without finalizing its cause: a recovery that only some channels accepted is sent, but the cause
+     * stays open until the evaluator has completed the recovery on every channel.
+     *
+     * @param array{allowed: bool, key: string, policy_key: string, cause_key: string, tier: string, resolved: bool, reason: string|null}|null $decision
+     */
+    public function recordDelivered(?array $decision): void
+    {
+        if ($decision === null || ! $decision['allowed']) {
+            return;
+        }
+        try {
+            $this->policies->recordSent($decision['policy_key'], $decision['cause_key'], 'delivered', false);
+            $this->metrics->sent($decision['tier'], $decision['key']);
+        } catch (Throwable) {
+            // A notification that has already been delivered must not fail because its metrics could not be saved.
+        }
+    }
+
     /** @param array{allowed: bool, policy_key: string, cause_key: string}|null $decision */
     public function release(?array $decision): void
     {

@@ -327,7 +327,9 @@ final class SentryReportingTest extends TestCase
         $hub->shouldReceive('withScope')->once()->andReturnUsing(function (callable $callback) use ($scope): void {
             $callback($scope);
         });
-        $hub->shouldReceive('captureMessage')->once()->with('Javmeta Sentry integration test event')->andReturn(null);
+        $hub->shouldReceive('captureMessage')->once()->withArgs(static function (string $message, Severity $level): bool {
+            return $message === 'Javmeta Sentry integration test event' && (string) $level === (string) Severity::info();
+        })->andReturn(null);
         $this->app->instance(HubInterface::class, $hub);
 
         $this->artisan('javmeta:sentry-test')
@@ -343,6 +345,8 @@ final class SentryReportingTest extends TestCase
 
         self::assertCount(1, $this->transport->events);
         self::assertSame('api', $this->transport->events[0]->getTags()['role'] ?? null);
+        // The integration test event is deliberate, so it must not look like an error in Sentry.
+        self::assertEquals(Severity::info(), $this->transport->events[0]->getLevel());
         self::assertSame('test-node', $this->transport->events[0]->getTags()['node'] ?? null);
         self::assertSame('true', $this->transport->events[0]->getTags()['test_event'] ?? null);
         self::assertStringNotContainsString('https://public@example.test/1', Artisan::output());

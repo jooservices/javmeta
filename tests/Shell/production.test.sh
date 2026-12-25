@@ -73,6 +73,29 @@ set -e
 (( rollback_status != 0 )) || fail 'deployment switched current after a failed primary health check'
 [[ "$(readlink -f "$fixture/deploy/current")" == "$fixture/deploy/previous" ]] || fail 'failed startup health did not leave current on the previous release'
 unset STARTUP_HEALTH_EXIT
+set +e
+(
+  set -Eeuo pipefail
+  base="$fixture/deploy"
+  previous="$fixture/deploy/previous"
+  release="$fixture/deploy/release"
+  quiesced=0
+  env_promoted=0
+  started=$SECONDS
+  trap rollback ERR
+  optional_step 'Provision OpenObserve dashboards and alerts' false
+  activate_release
+) > "$fixture/optional-step-fail.log" 2>&1
+optional_fail_status=$?
+set -e
+(( optional_fail_status == 0 )) || fail 'optional_step aborted deployment under set -Eeuo pipefail + trap rollback ERR'
+[[ "$(readlink -f "$fixture/deploy/current")" == "$fixture/deploy/release" ]] || fail 'optional_step failure prevented release activation'
+grep -q '^START: Provision OpenObserve dashboards and alerts$' "$fixture/optional-step-fail.log" || fail 'optional_step omitted START line'
+grep -q '^WARNING: Provision OpenObserve dashboards and alerts ([0-9]*s), exit status 1; continuing deployment$' "$fixture/optional-step-fail.log" || fail 'optional_step omitted WARNING line'
+! grep -q '^FAILED: release' "$fixture/optional-step-fail.log" || fail 'optional_step triggered rollback'
+optional_step 'Provision OpenObserve dashboards and alerts' true > "$fixture/optional-step-ok.log" 2>&1
+grep -q '^START: Provision OpenObserve dashboards and alerts$' "$fixture/optional-step-ok.log" || fail 'optional_step success omitted START line'
+grep -q '^OK: Provision OpenObserve dashboards and alerts ([0-9]*s), exit status verified$' "$fixture/optional-step-ok.log" || fail 'optional_step success omitted OK line'
 skip_ci=0
 for state in offline empty unrelated missing pending failed skipped neutral; do
   if CI_STATE="$state" ci_gate exact-sha > "$fixture/log" 2>&1; then fail "accepted CI $state"; fi
@@ -99,4 +122,4 @@ if bash "$root/deploy/production.sh" < /dev/null > "$fixture/log" 2>&1; then fai
 grep -q 'Input ended at SERVICE_EMBEDDER_ENABLED' "$fixture/log" || fail 'production entry point did not prompt interactively'
 if bash "$root/deploy/install.sh" --non-interactive --set DB_PASSWORD=fixture > "$fixture/log" 2>&1; then fail 'secret argv accepted'; fi
 grep -q 'must come from private config' "$fixture/log" || fail 'secret argv not diagnosed'
-echo 'OK (22 production CI/backup/entry-point scenarios)'
+echo 'OK (24 production CI/backup/entry-point/non-fatal-step scenarios)'

@@ -94,9 +94,11 @@ final class ImportTest extends TestCase
             $this->respond($method, $path, [[]]);
         }
         foreach ($this->committedDashboards() as $dashboard) {
+            $this->respond('GET', '/api/javmeta_it/dashboards/' . $dashboard['id'], [['version' => 8, 'v8' => ['title' => $dashboard['title'], 'tabs' => []]]]);
             $this->respond('PUT', '/api/javmeta_it/dashboards/' . $dashboard['id'], [[]]);
         }
         foreach ($this->committedAlerts() as $alert) {
+            $this->respond('GET', '/api/v2/javmeta_it/alerts/' . $alert['id'], [['alert_id' => $alert['id'], 'name' => $alert['name'], 'enabled' => false]]);
             $this->respond('PUT', '/api/v2/javmeta_it/alerts/' . $alert['id'], [[]]);
         }
         $this->respond('POST', '/api/javmeta_it/alerts/templates', [[], []]);
@@ -276,6 +278,7 @@ final class ImportTest extends TestCase
         ]);
         $this->respond('POST', '/api/javmeta_it/dashboards', array_fill(0, $count, []));
         foreach ($this->committedDashboards() as $dashboard) {
+            $this->respond('GET', '/api/javmeta_it/dashboards/' . $dashboard['id'], [['version' => 8, 'v8' => ['title' => $dashboard['title'], 'tabs' => []]]]);
             $this->respond('PUT', '/api/javmeta_it/dashboards/' . $dashboard['id'], [[]]);
         }
 

@@ -33,7 +33,14 @@ final class ScheduleTest extends TestCase
                 continue;
             }
 
-            $key = $this->commandNameOf($event) . (str_contains((string) $event->command, '--status-only') ? ' --status-only' : '');
+            $suffix = '';
+            if (str_contains((string) $event->command, '--status-only')) {
+                $suffix = ' --status-only';
+            } elseif (str_contains((string) $event->command, '--verify')) {
+                $suffix = ' --verify';
+            }
+
+            $key = $this->commandNameOf($event) . $suffix;
             $scheduled[$key] = $event;
         }
 
@@ -65,6 +72,8 @@ final class ScheduleTest extends TestCase
             'node:egress-probe' => '*/2 * * * *',
             'node:sample' => '* * * * *',
             'obs:publish-metrics' => '* * * * *',
+            'observability:import' => '0 2 * * *',
+            'observability:import --verify' => '30 2 * * *',
             'report:send' => '* * * * *',
             'report:send-daily' => '0 8 * * *',
             'reports:field-conflicts' => '0 * * * *',
@@ -91,6 +100,8 @@ final class ScheduleTest extends TestCase
         $this->assertTrue($scheduled['report:send-daily']->withoutOverlapping);
         $this->assertTrue($scheduled['report:send-daily']->onOneServer);
         $this->assertSame('America/Mexico_City', $scheduled['report:send-daily']->timezone);
+        $this->assertTrue($scheduled['observability:import']->withoutOverlapping);
+        $this->assertTrue($scheduled['observability:import --verify']->withoutOverlapping);
         $this->assertTrue($scheduled['search:backfill-embeddings']->withoutOverlapping);
         $this->assertTrue($scheduled['staging:readiness']->withoutOverlapping);
         foreach ($events as $event) {
@@ -263,6 +274,47 @@ final class ScheduleTest extends TestCase
         $this->assertStringContainsString('--report-only', (string) $readiness[0]->command);
         $this->assertSame('0 * * * *', $readiness[0]->expression);
         $this->assertTrue($readiness[0]->withoutOverlapping);
+    }
+
+    public function test_observability_provisioning_and_verify_schedules_are_registered_and_log_failures(): void
+    {
+        $events = array_values(array_filter(
+            $this->registeredEvents(),
+            static fn(object $event): bool => ! $event instanceof CallbackEvent
+                && str_contains((string) $event->command, 'observability:import'),
+        ));
+
+        $provision = array_values(array_filter(
+            $events,
+            static fn(Event $event): bool => ! str_contains((string) $event->command, '--verify'),
+        ));
+        $verify = array_values(array_filter(
+            $events,
+            static fn(Event $event): bool => str_contains((string) $event->command, '--verify'),
+        ));
+
+        $this->assertCount(1, $provision);
+        $this->assertSame('0 2 * * *', $provision[0]->expression);
+        $this->assertTrue($provision[0]->withoutOverlapping);
+        $this->assertSame(120, $provision[0]->expiresAt);
+        $this->assertTrue($provision[0]->runInBackground);
+
+        $this->assertCount(1, $verify);
+        $this->assertStringContainsString('--verify', (string) $verify[0]->command);
+        $this->assertSame('30 2 * * *', $verify[0]->expression);
+        $this->assertTrue($verify[0]->withoutOverlapping);
+        $this->assertSame(120, $verify[0]->expiresAt);
+        $this->assertTrue($verify[0]->runInBackground);
+
+        Log::shouldReceive('error')
+            ->twice()
+            ->with('Scheduled command failed.', ['command' => 'observability:import'])
+            ->andReturnNull();
+
+        $provision[0]->finish($this->app, 0);
+        $provision[0]->finish($this->app, 1);
+        $verify[0]->finish($this->app, 0);
+        $verify[0]->finish($this->app, 1);
     }
 
 
