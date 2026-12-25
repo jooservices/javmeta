@@ -13,6 +13,23 @@ use Throwable;
 
 final class ObservabilityImporter
 {
+    /**
+     * Single-brace placeholders OpenObserve substitutes, from OpenObserve's own o2_default_content template.
+     *
+     * @var list<string>
+     */
+    public const SUPPORTED_TEMPLATE_PLACEHOLDERS = [
+        'alert_level',
+        'alert_name',
+        'alert_status',
+        'stream_name',
+        'alert_description',
+        'alert_operator',
+        'alert_threshold',
+        'alert_agg_value',
+        'alert_trigger_time_str',
+    ];
+
     private const TELEGRAM_TEMPLATE_NAME = ObservabilityVerifier::DEFAULT_DESTINATION;
 
     private const TELEGRAM_CRITICAL_TEMPLATE_NAME = 'javmeta_telegram_critical';
@@ -521,16 +538,9 @@ final class ObservabilityImporter
     }
 
     /** @return array<string, mixed> */
-    private function telegramTemplate(string $name, string $severity, string $chatId): array
+    public function buildTelegramTemplate(string $name, string $severity, string $chatId, string $text): array
     {
-        $key = $severity === 'CRITICAL' ? 'openobserve.telegram_critical' : 'openobserve.telegram_warning';
-        $templates = ($this->notificationRenderer ?? app(NotificationRenderer::class))->templates($key);
-        $text = $templates['title_template'] . "\n" . $templates['body_template'];
-        $text = preg_replace_callback(
-            '/\{([a-z][a-z0-9_]*)\}/',
-            static fn(array $match): string => '{{.' . $match[1] . '}}',
-            $text,
-        ) ?? $text;
+        $this->assertSupportedTemplatePlaceholders($text);
 
         return [
             'name' => $name,
@@ -541,6 +551,41 @@ final class ObservabilityImporter
                 'text' => $text,
             ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
         ];
+    }
+
+    /** @return array<string, mixed> */
+    private function telegramTemplate(string $name, string $severity, string $chatId): array
+    {
+        $key = $severity === 'CRITICAL' ? 'openobserve.telegram_critical' : 'openobserve.telegram_warning';
+        $templates = ($this->notificationRenderer ?? app(NotificationRenderer::class))->templates($key);
+        $text = $templates['title_template'] . "\n" . $templates['body_template'];
+
+        return $this->buildTelegramTemplate($name, $severity, $chatId, $text);
+    }
+
+    private function assertSupportedTemplatePlaceholders(string $text): void
+    {
+        if (preg_match('/\{\{([^{}]+)\}\}/', $text, $doubleMatch) === 1) {
+            throw new RuntimeException(
+                sprintf('Unsupported OpenObserve template placeholder: %s.', $doubleMatch[0]),
+            );
+        }
+
+        preg_match_all('/\{([^{}]+)\}/', $text, $matches);
+        $remaining = (string) preg_replace('/\{[^{}]+\}/', '', $text);
+        if (preg_match('/[{}]/', $remaining) === 1) {
+            throw new RuntimeException(
+                'Unsupported OpenObserve template placeholder syntax: braces must wrap a single placeholder name.',
+            );
+        }
+
+        foreach ($matches[1] as $placeholder) {
+            if (! in_array($placeholder, self::SUPPORTED_TEMPLATE_PLACEHOLDERS, true)) {
+                throw new RuntimeException(
+                    sprintf('Unsupported OpenObserve template placeholder: {%s}.', $placeholder),
+                );
+            }
+        }
     }
 
     /** @param array{bot_token: string, chat_id: string, api_base: string} $telegram

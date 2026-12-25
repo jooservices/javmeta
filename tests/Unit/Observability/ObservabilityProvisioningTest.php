@@ -507,7 +507,11 @@ final class ObservabilityProvisioningTest extends TestCase
                 'type' => 'http',
                 'body' => json_encode([
                     'chat_id' => 'unit-test-chat',
-                    'text' => "[XCrawler][WARNING] {{.alert_name}}\nTriggered for {{.stream_name}}. {{.rows}}",
+                    'text' => "[XCrawler][WARNING] {alert_name}\n"
+                        . "Stream: {stream_name}\n"
+                        . "Value: {alert_agg_value} ({alert_operator} {alert_threshold})\n"
+                        . "Time: {alert_trigger_time_str}\n"
+                        . '{alert_description}',
                 ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
             ],
             [
@@ -516,7 +520,11 @@ final class ObservabilityProvisioningTest extends TestCase
                 'type' => 'http',
                 'body' => json_encode([
                     'chat_id' => 'unit-test-chat',
-                    'text' => "[XCrawler][CRITICAL] {{.alert_name}}\nTriggered for {{.stream_name}}. {{.rows}}",
+                    'text' => "[XCrawler][CRITICAL] {alert_name}\n"
+                        . "Stream: {stream_name}\n"
+                        . "Value: {alert_agg_value} ({alert_operator} {alert_threshold})\n"
+                        . "Time: {alert_trigger_time_str}\n"
+                        . '{alert_description}',
                 ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
             ],
         ];
