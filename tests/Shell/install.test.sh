@@ -70,6 +70,10 @@ fi
 if [[ "${0##*/}" == curl && "${FAIL_STEP:-}" == readiness ]]; then exit 1; fi
 if [[ "${0##*/}" == npm && "${FAIL_STEP:-}" == ui ]]; then exit 1; fi
 if [[ "${0##*/}" == php && "${FAIL_STEP:-}" == import && "$*" == *settings:import-env* ]]; then exit 1; fi
+if [[ "${0##*/}" == php && "${FAIL_STEP:-}" == observability-import && "$*" == *observability:import* ]]; then
+  printf 'simulated OpenObserve unreachable\n' >&2
+  exit 1
+fi
 if [[ "${0##*/}" == php && "${FAIL_STEP:-}" == worker-bootstrap && "$*" == *settings:assert-worker-bootstrap* ]]; then exit 1; fi
 if [[ "${0##*/}" == pg_restore ]]; then printf ';     dbname: fixture\n'; fi
 STUB
@@ -251,11 +255,13 @@ grep -q 'OWNER_PASSWORD=private-owner-password' "$fixture/node.credentials" || f
 owner_runs="$(grep -c 'operations:make-super-admin' "$CALLS" || true)"
 grep -q 'artisan es:setup' "$CALLS" || fail 'missing ES setup'
 grep -q 'artisan crawler:sync-sources' "$CALLS" || fail 'missing source sync'
+grep -q 'artisan observability:import' "$CALLS" || fail 'missing observability provisioning'
 grep -q 'artisan settings:purge-telegram-credentials' "$CALLS" || fail 'legacy Telegram credentials were not purged'
 migrate_line="$(grep -n 'artisan migrate --force' "$CALLS" | head -1 | cut -d: -f1)"
 import_line="$(grep -n 'artisan settings:import-env' "$CALLS" | head -1 | cut -d: -f1)"
 purge_line="$(grep -n 'artisan settings:purge-telegram-credentials' "$CALLS" | head -1 | cut -d: -f1)"
-(( migrate_line < import_line && import_line < purge_line )) || fail 'legacy Telegram credentials must be purged after settings import'
+obs_line="$(grep -n 'artisan observability:import' "$CALLS" | head -1 | cut -d: -f1)"
+(( migrate_line < import_line && import_line < purge_line && purge_line < obs_line )) || fail 'observability provisioning must run after settings import and purge'
 grep -q "CRAWLERX_PLAYWRIGHT_SCRIPT=\"$fixture/node/current/vendor/" "$fixture/node/shared/.env" || fail 'Playwright path not under root'
 # Re-runs preserve the generated key and existing configuration.
 cp "$fixture/node/shared/.env" "$fixture/env-before"
@@ -295,7 +301,7 @@ if grep -REn --include='*.sh' '^[[:space:]]*[^#[:space:]].*(develop|master|origi
 # A worker must not migrate a database shared with the primary.
 : > "$CALLS"
 bash "$script" --non-interactive --config "$fixture/answers.json" --role worker --skip-os-install --no-systemd --no-start --apply > "$fixture/log" 2>&1
-! grep -Eq 'artisan (migrate|es:setup|settings:import-env|crawler:sync-sources|operations:make-super-admin)' "$CALLS" || fail 'worker ran migrations'
+! grep -Eq 'artisan (migrate|es:setup|settings:import-env|crawler:sync-sources|observability:import|operations:make-super-admin)' "$CALLS" || fail 'worker ran migrations'
 grep -q 'artisan settings:assert-worker-bootstrap' "$CALLS" || fail 'worker did not verify primary worker settings'
 grep -q 'no migrations' "$fixture/log" || fail 'worker migration skip not disclosed'
 ! grep -q 'private-test-value\|private-owner-password' "$fixture/log" || fail 'worker leaked credentials'
@@ -391,4 +397,17 @@ grep -q 'needs --target and --service-user' "$fixture/log" || fail 'missing pari
 printf '{"SERVICE_USER":"fixture-user"}' > "$fixture/partial.json"; chmod 600 "$fixture/partial.json"
 set +e; report="$(TARGET_DIR="$fixture/no-such-node" bash "$script" --validate-only --config "$fixture/partial.json" --role worker 2>&1)"; parity_code=$?; set -e
 if [[ "$parity_code" != 1 ]] || ! grep -q 'dir.target' <<< "$report"; then fail 'the environment target was replaced by an absent config key'; fi
-echo 'OK (43 install wizard scenarios; AC1 and AC2 passed)'
+# Observability provisioning in deploy/production.sh must be non-fatal: a failing import warns and continues the deployment.
+: > "$CALLS"
+current_before_obs_fail="$(readlink "$fixture/node/current")"
+FAIL_STEP=observability-import bash "$root/deploy/production.sh" --non-interactive --config "$fixture/answers.json" --skip-os-install --apply > "$fixture/log" 2>&1 || { cat "$fixture/log" >&2; fail 'deploy/production.sh failed when observability:import failed'; }
+grep -q 'artisan observability:import' "$CALLS" || fail 'deploy/production.sh did not invoke observability:import'
+grep -q '^START: Provision OpenObserve dashboards and alerts$' "$fixture/log" || fail 'deploy/production.sh omitted START line for observability provisioning'
+grep -q '^WARNING: Provision OpenObserve dashboards and alerts ([0-9]*s), exit status 1; continuing deployment$' "$fixture/log" || fail 'deploy/production.sh did not warn and continue after observability:import failure'
+! grep -q '^FAILED: release' "$fixture/log" || fail 'observability:import failure triggered rollback'
+grep -q 'artisan optimize:clear --except=cache' "$CALLS" || fail 'deploy did not continue to optimize:clear after observability:import failure'
+grep -q '/usr/bin/systemctl restart' "$CALLS" || fail 'deploy did not continue to service restarts after observability:import failure'
+[[ "$(readlink "$fixture/node/current")" != "$current_before_obs_fail" ]] || fail 'deploy did not activate the new release after observability:import failure'
+grep -q "^Deployed $sha;" "$fixture/log" || fail 'deploy did not finish after observability:import failure'
+! grep -q 'private-test-value' "$fixture/log" || fail 'secret leaked when observability:import failed'
+echo 'OK (44 install wizard scenarios; AC1, AC2, and non-fatal observability provisioning passed)'
