@@ -6,6 +6,7 @@ namespace App\Services\Crawl;
 
 use App\Models\CrawlQueue;
 use App\Repositories\CrawlQueueRepository;
+use JOOservices\CrawlerX\Dto\CrawlItemResultDto;
 use JOOservices\CrawlerX\Dto\CrawlListResultDto;
 
 /**
@@ -29,15 +30,15 @@ final class ListingPageRecorder
         private readonly ListingPassState $state,
     ) {}
 
-    /** @return array{items: int, enqueued: int, new_items: int, pass: string, ended?: string} the detail of the crawl event */
+    /** @return array{items: int, enqueued: int, new_items: int, pass: string, skipped_codeless?: int, ended?: string} the detail of the crawl event */
     public function record(CrawlQueue $row, CrawlListResultDto $list, ?int $terminalNewItems = null): array
     {
         $source = (string) $row->source_slug;
         $kind = (string) $row->kind;
         $chain = $this->state->chain($source, (string) $row->url);
-        [$urls, $items, $newItems, $newListings] = $this->enqueueItems($source, $list, $chain['deep'], $terminalNewItems);
+        [$urls, $items, $newItems, $newListings, $skipped] = $this->enqueueItems($source, $list, $chain['deep'], $terminalNewItems);
 
-        $chain = $this->advance($chain, $urls, $items, $newItems, $newListings);
+        $chain = $this->advance($chain, $urls, $items, $newItems, $newListings + $skipped, $items === 0 && $skipped > 0);
         $ended = $list->pagination->nextUrl === null ? null : $this->endReason($chain, $source, $kind);
         if ($list->pagination->nextUrl !== null && $ended === null) {
             $this->enqueueNextPage($list->pagination->nextUrl, $source, $kind, $chain, $newItems);
@@ -58,13 +59,21 @@ final class ListingPageRecorder
             'pass' => $chain['deep'] ? 'deep' : 'shallow',
         ];
 
+        if ($this->skipsCodeless($source)) {
+            $detail['skipped_codeless'] = $skipped;
+        }
+
         return $ended === null ? $detail : $detail + ['ended' => $ended];
     }
 
     /**
      * Only movies, performers and galleries count as items: rows of nested listings are deleted and queued again by every pass.
      *
-     * @return array{0: list<string>, 1: int, 2: int, 3: int} the distinct URLs of the page, how many are items, how many items were unknown, and how many nested listings this pass had not queued
+     * A source that sets `skip_codeless_items` gets no detail row for an item without a product code. Such an item is neither new nor
+     * known: it is not counted as an item, and it is passed on in the nested-listing count so that a page showing nothing else is not
+     * mistaken for a page that repeats the site.
+     *
+     * @return array{0: list<string>, 1: int, 2: int, 3: int, 4: int} the distinct URLs of the page, how many are items, how many items were unknown, how many nested listings this pass had not queued, and how many codeless items were skipped
      */
     private function enqueueItems(string $source, CrawlListResultDto $list, bool $deep, ?int $terminalNewItems): array
     {
@@ -72,10 +81,17 @@ final class ListingPageRecorder
         $items = [];
         $new = 0;
         $newListings = 0;
+        $skipped = 0;
+        $skipCodeless = $this->skipsCodeless($source);
         $terminal = config("javmeta_sources.sources.{$source}.listing_items_terminal") === true;
         foreach ($list->items as $item) {
             $kind = CrawlQueue::kindForNextCrawlType($item->nextCrawlType, $list->entityType);
             $urls[$item->url] = $item->url;
+            if ($skipCodeless && $kind === CrawlQueue::KIND_DETAIL && $this->movieCode($item) === '') {
+                $skipped++;
+
+                continue;
+            }
             if ($terminal && $kind === CrawlQueue::KIND_DETAIL) {
                 $items[$item->url] = true;
 
@@ -94,7 +110,20 @@ final class ListingPageRecorder
             $new += $created ? 1 : 0;
         }
 
-        return [array_values($urls), count($items), $terminalNewItems ?? $new, $newListings];
+        return [array_values($urls), count($items), $terminalNewItems ?? $new, $newListings, $skipped];
+    }
+
+    private function skipsCodeless(string $source): bool
+    {
+        return config("javmeta_sources.sources.{$source}.skip_codeless_items") === true;
+    }
+
+    private function movieCode(CrawlItemResultDto $item): string
+    {
+        $movie = $item->meta['movie'] ?? null;
+        $code = is_array($movie) ? ($movie['code'] ?? null) : null;
+
+        return is_string($code) ? trim($code) : '';
     }
 
     /**
@@ -102,20 +131,23 @@ final class ListingPageRecorder
      *
      * @param Chain $chain
      * @param list<string> $urls
+     * @param bool $skippedOnly the page showed nothing but skipped codeless cards: it is progress through the listing, not a known page
      * @return Chain
      */
-    private function advance(array $chain, array $urls, int $items, int $newItems, int $newListings): array
+    private function advance(array $chain, array $urls, int $items, int $newItems, int $newListings, bool $skippedOnly = false): array
     {
         sort($urls);
         $print = hash('sha256', implode("\n", $urls));
         $onlyQueuedListings = $urls !== [] && $items === 0 && $newListings === 0;
         $repeats = $newItems === 0 && ($onlyQueuedListings || $print === $chain['print']) ? $chain['repeats'] + 1 : 0;
 
+        $progress = $newItems > 0 || $skippedOnly;
+
         return [
             'deep' => $chain['deep'],
-            'pages' => $newItems === 0 ? $chain['pages'] + 1 : 0,
-            'items' => $newItems === 0 ? $chain['items'] + $items : 0,
-            'known' => $newItems === 0 ? $chain['known'] : 0,
+            'pages' => $progress ? 0 : $chain['pages'] + 1,
+            'items' => $progress ? 0 : $chain['items'] + $items,
+            'known' => $progress ? 0 : $chain['known'],
             'print' => $print,
             'repeats' => $repeats,
         ];

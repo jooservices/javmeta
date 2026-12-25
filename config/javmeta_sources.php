@@ -257,6 +257,8 @@ return [
             'gap_seconds_min' => 5,
             'gap_seconds_max' => 60,
             'movie_listing_urls' => ['https://en.caribbeancom.com/eng/index2.htm', 'https://en.caribbeancom.com/eng/listpages/all1.htm'],
+            // Every card of the captured listings carries the site's own movie id (the id of its page) and a title, so its movie is stored at once; the detail page adds the rest.
+            'store_listed_movies' => true,
             'normalize' => ['title_locale' => 'en'],
         ],
         'heyzo' => [
@@ -451,6 +453,8 @@ return [
             'gap_seconds_min' => 4,
             'gap_seconds_max' => 60,
             'movie_listing_urls' => ['https://en.caribbeancompr.com/eng/listpages/1.html'],
+            // Every card of the captured listings carries the site's own movie id (the id of its page) and a title, so its movie is stored at once; the detail page adds the rest.
+            'store_listed_movies' => true,
             'normalize' => ['title_locale' => 'en'],
         ],
         'avwiki' => [
@@ -816,6 +820,8 @@ return [
             'gap_seconds_min' => 4,
             'gap_seconds_max' => 60,
             'movie_listing_urls' => ['https://javmenu.com/censored', 'https://javmenu.com/uncensored'],
+            // JAVC-XXXXXXXX cards are another kind of page with no product code (JOOXCR-770); they get no detail row.
+            'skip_codeless_items' => true,
         ],
         'kirakira' => [
             'name' => 'kira*kira',

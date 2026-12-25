@@ -32,6 +32,11 @@ final class SqlConditions
         return $this->parts === [] ? 'TRUE' : implode(' AND ', $this->parts);
     }
 
+    public function equals(self $other): bool
+    {
+        return $this->parts === $other->parts && $this->bindings === $other->bindings;
+    }
+
     /** @return list<mixed> */
     public function bindings(): array
     {

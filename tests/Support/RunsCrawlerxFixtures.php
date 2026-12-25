@@ -53,6 +53,10 @@ trait RunsCrawlerxFixtures
 
     protected function fakeCrawlerxHttp(): void
     {
+        // The polite pauses of crawlerx are recorded, not slept (see RecordedCrawlerxDelays).
+        require_once __DIR__ . '/crawlerx-pauses.php';
+        RecordedCrawlerxDelays::reset();
+
         // Unmatched requests get the registry default (404).
         $this->crawlerxHttp = ClientBuilder::fake();
     }

@@ -2,6 +2,26 @@
 
 Read-heavy API responses use a bounded server-side response cache. The cache covers movie and performer lists and facets, catalog responses, suggestions, status summaries, and movie detail. Owner UI requests and API-key requests are isolated by principal; API-key identity and sorted scopes are part of the fingerprint. The retired UI bridge and its guest cache path have been removed. API responses remain `private, no-store`; CDN caching of API routes is disabled.
 
+The rules below are those of the `/api/v1` routes. The `/api/v2` routes read the search tables (`rm_*`) and have their own cache, described in the next section.
+
+## Whole-catalogue answers of `/api/v2`
+
+`Services/Api/V2/Discovery/ReadCache` keeps the shared answers of `/api/v2` in the default cache store under `api-v2:*`. Two groups do not expire between requests but are replaced by the read-model refresh:
+
+- the facets without any filter: `movies/facets` and `performers/facets` (unknown parameters such as `lang` and empty filters count as no filter; every filtered request is counted live);
+- the eight catalogue lists behind `catalogs/{kind}`, `catalogs/{kind}/index` and `catalogs/{kind}/{slug}`.
+
+`xcrawler:read-models:refresh` computes them again right after it has swapped the tables (`CatalogueWarmer`), so visitors never run the cold query. They read the previous answer until the new one is stored. These answers do not depend on `ResponseCacheEpoch`: they are derived from the `rm_*` tables only, which a crawler write does not change, so rotating with every write would only empty the cache for nothing.
+
+- **Staleness.** An answer is as old as the last refresh: up to 20 minutes, plus the time the refresh takes. During the seconds between the table swap and the warming, a facet count can differ from the total of a list, which reads the table directly. The `crawled_days` and age counts are relative to the moment of the warming; when the catalogue does not change, the refresh leaves the answers alone, so they can be up to 6 hours behind the clock.
+- **Cold cache.** After `cache:clear` or an eviction the first request builds the answer under a lock and the other requests wait for it up to 20 seconds, so the database runs the query once. A caller that waited longer computes its own answer.
+- **Refresh stopped or failed.** Entries live 8 hours, then the first visitor builds them again. When the warming fails, the command fails with the message and the previous answers stay.
+- **Cache store down.** The database answers every request, as without a cache. Every cache call of a request (first read, lock, second read under the lock, write, lock release) is guarded on its own: when only caching fails the computed answer is returned and the query runs once for that request; an exception of the query itself reaches the caller unchanged.
+- **Refresh and its fence.** The refresh fails when the cache refuses an answer (a failed or refused write), so the command does not record the rebuild as complete. Before it stores, the refresh sets a new generation token (`api-v2:<key>:generation`). A builder reads the token before it computes and checks it before it stores; if a refresh ran meanwhile (the refresh stops waiting for a slow builder after 20 seconds) the older builder still answers its own caller but stores nothing, so it cannot overwrite the refreshed answer.
+- **Retry after a failed rebuild.** The command forgets its "built from" marker when a rebuild starts and stores it only after the tables and the warming both succeeded, so a failed `--force` run, or a failed warming, is repeated by the next ordinary run.
+
+To force new answers, run `xcrawler:read-models:refresh --force`. Changing the shape of a cached answer needs a new key in `CatalogueService` or `CatalogEntries`, because entries survive a deployment.
+
 ## Settings and limits
 
 `api.response_cache.enabled` disables response-cache reads and writes without changing endpoint behavior. The Settings page also exposes a TTL for each endpoint class:

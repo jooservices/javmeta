@@ -415,6 +415,102 @@ final class FetchListingJobTest extends TestCase
         Queue::assertPushedOn('listing', FetchListingJob::class);
     }
 
+    public function test_a_flagged_source_queues_no_detail_row_for_an_item_without_a_product_code(): void
+    {
+        self::assertTrue(config('javmeta_sources.sources.javmenu.skip_codeless_items'));
+        $row = $this->listingRow($this->source('javmenu'));
+        $this->fakeClient(CrawlerxFetchResult::success(new CrawlListResultDto(
+            url: $row->url,
+            page: 1,
+            entityType: 'movie',
+            items: [
+                new CrawlItemResultDto(url: 'https://javmenu.com/ABC-123', entityType: 'movie', meta: ['movie' => ['external_id' => 'ABC-123', 'code' => 'ABC-123']]),
+                new CrawlItemResultDto(url: 'https://javmenu.com/JAVC-00000001', entityType: 'movie', meta: ['movie' => ['external_id' => 'JAVC-00000001', 'code' => null]]),
+                new CrawlItemResultDto(url: 'https://javmenu.com/JAVC-00000002', entityType: 'movie', meta: ['movie' => ['external_id' => 'JAVC-00000002', 'code' => '']]),
+            ],
+            pagination: new CrawlPaginationDto(currentPage: 1, lastPage: 2, nextPage: 2, nextUrl: 'https://onejav.com/new?page=2', hasNextPage: true),
+        )));
+
+        FetchListingJob::dispatch($row->id);
+
+        self::assertSame(['https://javmenu.com/ABC-123'], CrawlQueue::query()->where('kind', CrawlQueue::KIND_DETAIL)->pluck('url')->all());
+        $detail = CrawlEvent::query()->where('kind', 'listing_parsed')->sole()->detail;
+        self::assertSame(2, $detail['skipped_codeless']);
+        self::assertSame(3, $detail['items'], 'The event keeps counting every card of the page.');
+        self::assertSame(1, $detail['new_items']);
+        self::assertSame(1, CrawlQueue::query()->where('url', 'https://onejav.com/new?page=2')->count());
+    }
+
+    public function test_a_page_of_only_codeless_items_still_moves_on_to_its_next_page(): void
+    {
+        $row = $this->listingRow($this->source('javmenu'));
+        $this->fakeClient(CrawlerxFetchResult::success(new CrawlListResultDto(
+            url: $row->url,
+            page: 1,
+            entityType: 'movie',
+            items: [new CrawlItemResultDto(url: 'https://javmenu.com/JAVC-00000001', entityType: 'movie', meta: ['movie' => ['code' => null]])],
+            pagination: new CrawlPaginationDto(currentPage: 1, lastPage: 2, nextPage: 2, nextUrl: 'https://onejav.com/new?page=2', hasNextPage: true),
+        )));
+
+        FetchListingJob::dispatch($row->id);
+
+        self::assertSame(0, CrawlQueue::query()->where('kind', CrawlQueue::KIND_DETAIL)->count());
+        self::assertSame(1, CrawlQueue::query()->where('url', 'https://onejav.com/new?page=2')->count());
+        self::assertSame(1, CrawlEvent::query()->where('kind', 'listing_parsed')->sole()->detail['skipped_codeless']);
+    }
+
+    public function test_pages_of_only_codeless_items_do_not_end_a_shallow_pass_before_a_page_with_coded_movies(): void
+    {
+        config(['javmeta_sources.defaults.loop.known_pages_limit' => 3]);
+        $source = $this->source('javmenu');
+        $seed = 'https://javmenu.com/new';
+        $row = CrawlQueue::factory()->create(['source_slug' => $source->slug, 'url' => $seed, 'kind' => CrawlQueue::KIND_LISTING, 'status' => CrawlQueue::STATUS_CLAIMED, 'max_attempts' => 3]);
+        app(\App\Services\Crawl\ListingPassState::class)->startShallow($source->slug, $seed);
+
+        for ($page = 1; $page <= 4; $page++) {
+            $nextUrl = $seed . '?page=' . ($page + 1);
+            $movie = $page === 4 ? ['code' => 'JAVC-4'] : ['code' => null];
+            $this->fakeClient(CrawlerxFetchResult::success(new CrawlListResultDto(
+                url: (string) $row->url,
+                page: $page,
+                entityType: 'movie',
+                items: [new CrawlItemResultDto(url: 'https://javmenu.com/JAVC-0000000' . $page, entityType: 'movie', meta: ['movie' => $movie])],
+                pagination: new CrawlPaginationDto(currentPage: $page, lastPage: null, nextPage: $page + 1, nextUrl: $nextUrl, hasNextPage: true),
+            )));
+            FetchListingJob::dispatch($row->id);
+            if ($page < 4) {
+                $row = CrawlQueue::query()->where('source_slug', $source->slug)->where('url', $nextUrl)->firstOrFail();
+                $row->forceFill(['status' => CrawlQueue::STATUS_CLAIMED])->save();
+            }
+        }
+
+        $events = CrawlEvent::query()->where('source_slug', 'javmenu')->where('kind', 'listing_parsed')->orderBy('id')->get();
+        self::assertCount(4, $events);
+        foreach ($events->take(3) as $event) {
+            self::assertSame(0, $event->detail['new_items'], 'A skipped page is not reported as new.');
+            self::assertArrayNotHasKey('ended', $event->detail);
+        }
+        self::assertSame(1, $events[3]->detail['new_items']);
+        self::assertDatabaseHas('crawl_queue', ['source_slug' => 'javmenu', 'url' => $seed . '?page=5']);
+    }
+
+    public function test_a_source_without_the_flag_still_queues_an_item_without_a_code(): void
+    {
+        $row = $this->listingRow($this->source('onejav'));
+        $this->fakeClient(CrawlerxFetchResult::success(new CrawlListResultDto(
+            url: $row->url,
+            page: 1,
+            entityType: 'movie',
+            items: [new CrawlItemResultDto(url: 'https://onejav.com/torrent/x', entityType: 'movie', meta: ['movie' => ['code' => null]])],
+            pagination: new CrawlPaginationDto(currentPage: 1, lastPage: null, nextPage: null, nextUrl: null, hasNextPage: false),
+        )));
+
+        FetchListingJob::dispatch($row->id);
+
+        self::assertSame(1, CrawlQueue::query()->where('kind', CrawlQueue::KIND_DETAIL)->count());
+        self::assertArrayNotHasKey('skipped_codeless', CrawlEvent::query()->where('kind', 'listing_parsed')->sole()->detail);
+    }
+
     private function source(string $slug): Source
     {
         return Source::factory()->create([

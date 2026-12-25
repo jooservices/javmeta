@@ -4,6 +4,56 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [1.9.3] - 2026-12-25
+
+### Fixed
+
+- A source that sets `skip_codeless_items` (JAVMenu) queues no detail page for a listing item that has no product code. The `JAVC-` cards of JAVMenu are another kind of page without one, and each cost one request that ended as `normalization_failed` (1,598 failed rows). The skipped items are counted in the `listing_parsed` event as `skipped_codeless`, and they neither count as new nor as known items, so a page of such cards neither ends a pass nor stops its next page (JOOXCR-770).
+
+### Database migrations
+
+None. Rolling back to v1.9.1 needs no schema change.
+
+## [1.9.2] - 2026-12-24
+
+### Changed
+
+- The test suite takes about half of its former time (summed test time 1,132 s to 585 s): the PHPStan analyses of the controller boundary test share one cache, and the polite pauses of CrawlerX (the Maker CMS date walk and the per-host gap) are recorded on a virtual clock instead of slept in tests that fake the HTTP layer. No test was removed or weakened (JOOXCR-769).
+
+### Database migrations
+
+None. No application code changed; the release carries the tests only.
+
+## [1.9.1] - 2026-12-24
+
+### Changed
+
+- Require CrawlerX 1.11.1: JavBus listing cards read the code printed on the card, and JavMenu cards of another kind (`JAVC-` ids) give no product code, so a listing card can no longer carry an invented code (JOOXCR-768).
+
+### Database migrations
+
+None. Rolling back to v1.9.0 needs no schema change.
+
+## [1.9.0] - 2026-12-24
+
+### Added
+
+- Caribbeancom and Caribbeancom Premium store each movie as soon as a listing page shows it (`store_listed_movies`), so their movies are visible before the detail page has used its request gap; the detail page adds the date, the cast and the cover. JAVMenu and JavBus stay off: their cards carry no usable product code in CrawlerX 1.11.0 (JOOXCR-767).
+
+### Database migrations
+
+None. Rolling back to v1.8.0 needs no schema change.
+
+## [1.8.0] - 2026-12-24
+
+### Changed
+
+- The whole-catalogue facets and the catalogue lists are served from a cache that the read model refresh warms, the fixed facet options are counted in one read of the movies table, and the search tables are rebuilt at about half the cost and only after the data they are built from has changed (JOOXCR-270).
+
+### Database migrations
+
+None. Rolling back to v1.7.0 needs no schema change: the cache keys of the catalogue keep the shape of the previous release.
+
 ## [1.7.0] - 2026-12-24
 
 ### Added
