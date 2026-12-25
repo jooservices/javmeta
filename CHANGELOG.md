@@ -4,6 +4,20 @@ All notable changes to javmeta (XCrawler) are documented in this file. The forma
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 Releases are cut from `master` (see `docs/03-operations/release-process.md`).
 
+## [1.9.6] - 2026-12-25
+
+### Fixed
+
+- A failed deep listing page no longer ends the deep chain: the listing loop is not restarted from page 1 while a failed deep page still has retries left, so the deep position survives a transient site error (JOOXCR-776). Trade-off: a deep page that never recovers holds the loop for up to about 8 days of retries.
+
+### Added
+
+- Per-source drain gauges: detail rows completed in the last hour, rate-limited attempts in the last hour and hours to drain the pending detail backlog (JOOXCR-774).
+
+### Database migrations
+
+None. Rolling back to v1.9.5 needs no schema change.
+
 ## [1.9.5] - 2026-12-25
 
 ### Fixed
